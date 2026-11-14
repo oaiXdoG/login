@@ -27,20 +27,20 @@ public class VersionController {
     public void atVersionRequest(Session session, VersionRequest request, HttpAttachment attachment) {
         try {
             if (request == null) {
-                throw new BusinessException("版本请求不能为空");
+                throw new BusinessException("version request is required");
             }
             VersionService.VersionCheckResult result = versionService.checkVersion(request.getClientVersion(), request.getResourceVersion());
             VersionResponse data = VersionResponse.valueOf(result.serverClientVersion(), result.serverResourceVersion(), result.needClientUpdate(), result.needResourceUpdate());
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             NetContext.getRouter().send(session, ApiResponse.success(data), attachment);
         } catch (BusinessException exception) {
-            log.warn("版本业务失败: {}", exception.getMessage());
+            log.warn("version rejected: {}", exception.getMessage());
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             NetContext.getRouter().send(session, ApiResponse.businessError(exception.getCode(), exception.getMessage()), attachment);
         } catch (Exception exception) {
-            log.error("版本接口执行失败", exception);
+            log.error("version request failed", exception);
             attachment.setHttpResponseStatus(HttpResponseStatus.INTERNAL_SERVER_ERROR);
-            NetContext.getRouter().send(session, ApiResponse.systemError(HttpResponseStatus.INTERNAL_SERVER_ERROR.code(), "服务器内部错误"), attachment);
+            NetContext.getRouter().send(session, ApiResponse.systemError(HttpResponseStatus.INTERNAL_SERVER_ERROR.code(), "internal server error"), attachment);
         }
     }
 }

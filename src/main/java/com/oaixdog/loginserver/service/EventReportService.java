@@ -11,9 +11,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 事件日志：以 consumer 身份把 EventReport 发给 log 服务（provider log），不应答。
- * 字段必须与 log 中该事件的定义一致（多出的字段整条导入失败），见 log 工程 AGENTS.md；值为 null 的字段不上报。
- * 上报失败（没有连上 log 等）只打日志，不影响业务。
+ * Event log: send EventReport to the log service (provider log) as a consumer, with no reply.
+ * Fields must match that event's definition in log (an extra field fails the whole import). See AGENTS.md in the log project. Null values are omitted.
+ * A failed report (log is not connected, and so on) is only logged and does not affect the business call.
  */
 @Service
 public class EventReportService {
@@ -21,7 +21,7 @@ public class EventReportService {
     private static final Logger log = LoggerFactory.getLogger(EventReportService.class);
 
     /**
-     * @param fields 依次为 key、value；自动加上 time（上报时间，毫秒）
+     * @param fields key, value, key, value, and so on. time (report time, epoch millis) is added.
      */
     public void report(String event, Object... fields) {
         Map<String, Object> data = new LinkedHashMap<>();
@@ -35,7 +35,7 @@ public class EventReportService {
         try {
             NetContext.getConsumer().send(EventReport.valueOf(event, json), null);
         } catch (RuntimeException e) {
-            log.warn("事件上报失败，event={}，data={}，原因：{}", event, json, e.getMessage());
+            log.warn("event report failed, event={}, data={}, reason={}", event, json, e.getMessage());
         }
     }
 }

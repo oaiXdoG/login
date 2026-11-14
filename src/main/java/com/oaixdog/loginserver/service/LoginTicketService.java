@@ -28,7 +28,7 @@ public class LoginTicketService {
     public String encrypt(String json) {
         try {
             if (StringUtils.isBlank(json)) {
-                throw new IllegalArgumentException("登录票据内容不能为空");
+                throw new IllegalArgumentException("login ticket payload is required");
             }
             byte[] keyBytes = Base64.getDecoder().decode(properties.getLoginTicketKey());
             byte[] iv = new byte[GCM_IV_LENGTH];
@@ -41,7 +41,7 @@ public class LoginTicketService {
             System.arraycopy(encrypted, 0, ticket, iv.length, encrypted.length);
             return Base64.getUrlEncoder().withoutPadding().encodeToString(ticket);
         } catch (GeneralSecurityException | IllegalArgumentException exception) {
-            throw new IllegalStateException("生成登录票据失败", exception);
+            throw new IllegalStateException("failed to create login ticket", exception);
         }
     }
 
@@ -50,7 +50,7 @@ public class LoginTicketService {
             byte[] keyBytes = Base64.getDecoder().decode(properties.getLoginTicketKey());
             byte[] ticket = Base64.getUrlDecoder().decode(loginTicket);
             if (ticket.length <= GCM_IV_LENGTH + GCM_TAG_LENGTH / Byte.SIZE) {
-                throw new IllegalArgumentException("登录票据格式错误");
+                throw new IllegalArgumentException("login ticket format is invalid");
             }
             byte[] iv = Arrays.copyOfRange(ticket, 0, GCM_IV_LENGTH);
             byte[] encrypted = Arrays.copyOfRange(ticket, GCM_IV_LENGTH, ticket.length);
@@ -58,7 +58,7 @@ public class LoginTicketService {
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(keyBytes, "AES"), new GCMParameterSpec(GCM_TAG_LENGTH, iv));
             return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
         } catch (GeneralSecurityException | IllegalArgumentException exception) {
-            throw new IllegalArgumentException("登录票据解密失败", exception);
+            throw new IllegalArgumentException("failed to decrypt login ticket", exception);
         }
     }
 }

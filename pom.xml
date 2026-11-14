@@ -78,11 +78,11 @@
     </dependencies>
 
     <!--
-        mvn install 后 target/login 下的产物：
-        bin/app.sh     启停、发布、回滚（源文件在项目的 bin/）
-        conf/          配置文件
-        lib/login.jar    程序 jar
-        lib/extra/     依赖 jar
+        Artifacts under target/login after mvn install:
+        bin/app.sh     start, stop, deploy, rollback (source is bin/)
+        conf/          config files
+        lib/login.jar    application jar
+        lib/extra/     dependency jars
     -->
     <build>
         <finalName>${project.artifactId}</finalName>
@@ -151,7 +151,7 @@
                         </configuration>
                     </execution>
                     <execution>
-                        <!-- bin/app.sh：启停、发布、回滚，和 conf 一样随包发布 -->
+                        <!-- bin/app.sh: start, stop, deploy, rollback. Shipped with the package, same as conf. -->
                         <id>copy-bin</id>
                         <phase>package</phase>
                         <goals>

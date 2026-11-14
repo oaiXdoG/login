@@ -36,37 +36,37 @@ public class LoginService {
     public LoginResult login(String platform, String account, String token, String clientVersion, String resourceVersion, String loginIp) {
         VersionService.VersionCheckResult versionResult = versionService.checkVersion(clientVersion, resourceVersion);
         if (versionResult.needClientUpdate()) {
-            throw new BusinessException("客户端版本过低，请更新至 " + versionResult.serverClientVersion());
+            throw new BusinessException("client version is too old, update to " + versionResult.serverClientVersion());
         }
         if (versionResult.needResourceUpdate()) {
-            throw new BusinessException("客户端资源版本过低，请更新至 " + versionResult.serverResourceVersion());
+            throw new BusinessException("client resource version is too old, update to " + versionResult.serverResourceVersion());
         }
 
         ServerInfoReply logic = gameServer();
 
         LoginUser user;
         String loginPlatform;
-        // 直播间 ID 统一按字符串上报，与回调服的 x-roomid 一致；本地测试登录为空
+        // Room id is always reported as a string, matching x-roomid on the callback server. Empty for a local test login.
         String roomId = "";
         if (StringUtils.isNotBlank(account)) {
             loginPlatform = LOCAL_PLATFORM;
             user = loginUserMapper.upsertLocal(LOCAL_PLATFORM, properties.getDouyinAppId(), account.trim(), loginIp);
         } else {
             if (StringUtils.isBlank(platform)) {
-                throw new BusinessException("登录平台不能为空");
+                throw new BusinessException("login platform is required");
             }
             if (!DOUYIN_PLATFORM.equalsIgnoreCase(platform.trim())) {
-                throw new BusinessException("暂不支持登录平台 " + platform.trim());
+                throw new BusinessException("unsupported login platform " + platform.trim());
             }
             if (StringUtils.isBlank(token)) {
-                throw new BusinessException("抖音玩法启动 token 不能为空");
+                throw new BusinessException("douyin startup token is required");
             }
             DouyinOpenApiService.LiveRoomInfo liveRoomInfo = douyinOpenApiService.getLiveRoomInfo(token);
             if (liveRoomInfo.roomId() <= 0) {
-                throw new IllegalStateException("抖音直播信息中没有直播间 ID");
+                throw new IllegalStateException("douyin room info has no room id");
             }
             if (StringUtils.isBlank(liveRoomInfo.anchorOpenId())) {
-                throw new IllegalStateException("抖音直播信息中没有主播身份");
+                throw new IllegalStateException("douyin room info has no anchor id");
             }
             loginPlatform = DOUYIN_PLATFORM;
             roomId = String.valueOf(liveRoomInfo.roomId());
@@ -76,13 +76,13 @@ public class LoginService {
             user = loginUserMapper.upsert(DOUYIN_PLATFORM, properties.getDouyinAppId(), liveRoomInfo.anchorOpenId(), nickname, avatarUrl, loginIp);
         }
 
-        // 票据带过期时间，游戏服解开后超过 expireAt 即拒绝，客户端重新登录
+        // The ticket carries an expiry. The game server rejects it after expireAt, and the client must log in again.
         long expireAt = System.currentTimeMillis() + properties.getTicketExpireSeconds() * 1000L;
         LoginTicketData ticketData = LoginTicketData.valueOf(user.getId(), user.getAnchorOpenId(), roomId, expireAt);
         String loginJson = JsonUtils.object2String(ticketData);
         String loginTicket = loginTicketService.encrypt(loginJson);
 
-        // userId 是登录服账号 ID（login_user.id），游戏服的事件里以 userId 关联
+        // userId is the login-server account id (login_user.id). Game-server events join on userId.
         eventReportService.report("login",
                 "userId", user.getId(),
                 "platform", loginPlatform,
@@ -95,20 +95,20 @@ public class LoginService {
     }
 
     /**
-     * 向一台游戏服要客户端连接地址。没有游戏服或调用失败时，登录返回维护中。
+     * Ask one game server for the address the client should connect to. Login returns maintenance when no game server is available or the call fails.
      */
     private ServerInfoReply gameServer() {
         try {
             ServerInfoReply reply = NetContext.getConsumer().syncAsk(new ServerInfo(), ServerInfoReply.class, null).packet();
             if (reply == null || StringUtils.isBlank(reply.getHost()) || reply.getPort() <= 0) {
-                throw new BusinessException("服务器维护中");
+                throw new BusinessException("server is under maintenance");
             }
             return reply;
         } catch (BusinessException exception) {
             throw exception;
         } catch (Exception exception) {
-            log.warn("获取游戏服地址失败", exception);
-            throw new BusinessException("服务器维护中");
+            log.warn("failed to get game server address", exception);
+            throw new BusinessException("server is under maintenance");
         }
     }
 
@@ -131,10 +131,10 @@ public class LoginService {
                 try {
                     douyinOpenApiService.stopLiveDataTask(roomId, taskMessageType);
                 } catch (RuntimeException stopException) {
-                    log.error("关闭抖音推送任务失败，roomId={}，messageType={}", roomId, taskMessageType, stopException);
+                    log.error("failed to stop douyin push task, roomId={}, messageType={}", roomId, taskMessageType, stopException);
                 }
             }
-            throw new IllegalStateException("开启抖音推送任务失败，messageType=" + messageType, startException);
+            throw new IllegalStateException("failed to start douyin push task, messageType=" + messageType, startException);
         }
     }
 

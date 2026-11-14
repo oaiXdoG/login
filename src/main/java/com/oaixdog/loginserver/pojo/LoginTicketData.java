@@ -11,9 +11,9 @@ public class LoginTicketData {
 
     private Long userId;
     private String anchorOpenId;
-    /** 抖音直播间 id。本地测试登录为空。游戏服用来把回调对上这台客户端 */
+    /** Douyin room id. Empty for a local test login. The game server uses it to match callbacks to this client. */
     private String roomId;
-    /** 过期时间（毫秒时间戳），超过后票据无效，需要重新登录 */
+    /** Expiry time (epoch millis). The ticket is invalid after this, and the client must log in again. */
     private Long expireAt;
 
     public LoginTicketData(Long userId, String anchorOpenId, String roomId, Long expireAt) {

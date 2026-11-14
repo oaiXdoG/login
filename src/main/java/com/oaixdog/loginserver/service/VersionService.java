@@ -23,36 +23,36 @@ public class VersionService {
 
     public VersionCheckResult checkVersion(String clientVersion, String resourceVersion) {
         if (StringUtils.isBlank(clientVersion)) {
-            throw new BusinessException("客户端版本不能为空");
+            throw new BusinessException("client version is required");
         }
         if (!VERSION_PATTERN.matcher(clientVersion.trim()).matches()) {
-            throw new BusinessException("客户端版本格式错误");
+            throw new BusinessException("client version format is invalid");
         }
 
         if (StringUtils.isBlank(resourceVersion)) {
-            throw new BusinessException("客户端资源版本不能为空");
+            throw new BusinessException("client resource version is required");
         }
         if (!VERSION_PATTERN.matcher(resourceVersion.trim()).matches()) {
-            throw new BusinessException("客户端资源版本格式错误");
+            throw new BusinessException("client resource version format is invalid");
         }
         String appId = properties.getDouyinAppId();
         GameVersion gameVersion = gameVersionMapper.selectOne(Wrappers.<GameVersion>lambdaQuery().eq(GameVersion::getAppId, appId));
         if (gameVersion == null) {
-            throw new IllegalStateException("服务器版本未配置");
+            throw new IllegalStateException("server version is not configured");
         }
         String serverClientVersion = gameVersion.getClientVersion();
         String serverResourceVersion = gameVersion.getResourceVersion();
         if (StringUtils.isBlank(serverClientVersion)) {
-            throw new IllegalStateException("服务器客户端版本未配置");
+            throw new IllegalStateException("server client version is not configured");
         }
         if (!VERSION_PATTERN.matcher(serverClientVersion.trim()).matches()) {
-            throw new IllegalStateException("服务器客户端版本格式错误");
+            throw new IllegalStateException("server client version format is invalid");
         }
         if (StringUtils.isBlank(serverResourceVersion)) {
-            throw new IllegalStateException("服务器客户端资源版本未配置");
+            throw new IllegalStateException("server client resource version is not configured");
         }
         if (!VERSION_PATTERN.matcher(serverResourceVersion.trim()).matches()) {
-            throw new IllegalStateException("服务器客户端资源版本格式错误");
+            throw new IllegalStateException("server client resource version format is invalid");
         }
         clientVersion = clientVersion.trim();
         resourceVersion = resourceVersion.trim();

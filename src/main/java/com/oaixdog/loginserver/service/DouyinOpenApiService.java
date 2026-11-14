@@ -48,7 +48,7 @@ public class DouyinOpenApiService {
 
     public LiveRoomInfo getLiveRoomInfo(String startToken) {
         if (StringUtils.isBlank(startToken)) {
-            throw new IllegalArgumentException("抖音玩法启动 token 不能为空");
+            throw new IllegalArgumentException("douyin startup token is required");
         }
 
         AccessToken accessToken = getAccessTokenWithCache();
@@ -64,19 +64,19 @@ public class DouyinOpenApiService {
             HttpResponse<String> response = httpClient.send(request,
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (!isSuccessfulStatus(response.statusCode())) {
-                throw new IllegalStateException("获取抖音直播信息失败，HTTP " + response.statusCode());
+                throw new IllegalStateException("douyin room info failed, HTTP " + response.statusCode());
             }
 
             LiveRoomInfoResponse result = JsonUtils.string2Object(response.body(), LiveRoomInfoResponse.class);
             if (result == null || result.data() == null || result.data().info() == null) {
-                throw new IllegalStateException("获取抖音直播信息失败，响应中没有直播间信息");
+                throw new IllegalStateException("douyin room info failed, response has no room");
             }
             return result.data().info();
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("获取抖音直播信息被中断", exception);
+            throw new IllegalStateException("douyin room info interrupted", exception);
         } catch (java.io.IOException exception) {
-            throw new IllegalStateException("请求抖音直播信息接口失败", exception);
+            throw new IllegalStateException("douyin room info request failed", exception);
         }
     }
 
@@ -93,19 +93,19 @@ public class DouyinOpenApiService {
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (!isSuccessfulStatus(response.statusCode())) {
-                throw new IllegalStateException("开启抖音推送任务失败，HTTP " + response.statusCode());
+                throw new IllegalStateException("start douyin push task failed, HTTP " + response.statusCode());
             }
             LiveDataTaskResponse result = JsonUtils.string2Object(response.body(), LiveDataTaskResponse.class);
             if (result == null || result.errNo() != 0 || result.data() == null || StringUtils.isBlank(result.data().taskId())) {
                 long errNo = result == null ? -1 : result.errNo();
-                String errMsg = result == null ? "响应为空" : result.errMsg();
-                throw new IllegalStateException("开启抖音推送任务失败，err_no=" + errNo + ", err_msg=" + errMsg);
+                String errMsg = result == null ? "empty response" : result.errMsg();
+                throw new IllegalStateException("start douyin push task failed, err_no=" + errNo + ", err_msg=" + errMsg);
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("开启抖音推送任务被中断", exception);
+            throw new IllegalStateException("start douyin push task interrupted", exception);
         } catch (java.io.IOException exception) {
-            throw new IllegalStateException("请求抖音开启推送任务接口失败", exception);
+            throw new IllegalStateException("start douyin push task request failed", exception);
         }
     }
 
@@ -122,19 +122,19 @@ public class DouyinOpenApiService {
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (!isSuccessfulStatus(response.statusCode())) {
-                throw new IllegalStateException("停止抖音推送任务失败，HTTP " + response.statusCode());
+                throw new IllegalStateException("stop douyin push task failed, HTTP " + response.statusCode());
             }
             LiveDataTaskResponse result = JsonUtils.string2Object(response.body(), LiveDataTaskResponse.class);
             if (result == null || result.errNo() != 0) {
                 long errNo = result == null ? -1 : result.errNo();
-                String errMsg = result == null ? "响应为空" : result.errMsg();
-                throw new IllegalStateException("停止抖音推送任务失败，err_no=" + errNo + ", err_msg=" + errMsg);
+                String errMsg = result == null ? "empty response" : result.errMsg();
+                throw new IllegalStateException("stop douyin push task failed, err_no=" + errNo + ", err_msg=" + errMsg);
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("停止抖音推送任务被中断", exception);
+            throw new IllegalStateException("stop douyin push task interrupted", exception);
         } catch (java.io.IOException exception) {
-            throw new IllegalStateException("请求抖音停止推送任务接口失败", exception);
+            throw new IllegalStateException("stop douyin push task request failed", exception);
         }
     }
 
@@ -154,26 +154,26 @@ public class DouyinOpenApiService {
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (!isSuccessfulStatus(response.statusCode())) {
-                throw new IllegalStateException("查询抖音推送任务状态失败，HTTP " + response.statusCode());
+                throw new IllegalStateException("query douyin push task failed, HTTP " + response.statusCode());
             }
             LiveDataTaskResponse result = JsonUtils.string2Object(response.body(), LiveDataTaskResponse.class);
             if (result == null || result.errNo() != 0 || result.data() == null || result.data().status() == null) {
                 long errNo = result == null ? -1 : result.errNo();
-                String errMsg = result == null ? "响应为空" : result.errMsg();
-                throw new IllegalStateException("查询抖音推送任务状态失败，err_no=" + errNo + ", err_msg=" + errMsg);
+                String errMsg = result == null ? "empty response" : result.errMsg();
+                throw new IllegalStateException("query douyin push task failed, err_no=" + errNo + ", err_msg=" + errMsg);
             }
             return result.data().status();
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("查询抖音推送任务状态被中断", exception);
+            throw new IllegalStateException("query douyin push task interrupted", exception);
         } catch (java.io.IOException exception) {
-            throw new IllegalStateException("请求抖音查询推送任务状态接口失败", exception);
+            throw new IllegalStateException("query douyin push task request failed", exception);
         }
     }
 
     public AccessToken getAccessTokenWithCache() {
         if (StringUtils.isBlank(properties.getDouyinAppId()) || StringUtils.isBlank(properties.getDouyinAppSecret())) {
-            throw new IllegalStateException("未配置 DOUYIN_APP_ID 或 DOUYIN_APP_SECRET");
+            throw new IllegalStateException("DOUYIN_APP_ID or DOUYIN_APP_SECRET is not set");
         }
 
         String tokenKey = TOKEN_KEY_PREFIX + properties.getDouyinAppId();
@@ -217,7 +217,7 @@ public class DouyinOpenApiService {
 
     public AccessToken getAccessToken() {
         if (StringUtils.isBlank(properties.getDouyinAppId()) || StringUtils.isBlank(properties.getDouyinAppSecret())) {
-            throw new IllegalStateException("未配置 DOUYIN_APP_ID 或 DOUYIN_APP_SECRET");
+            throw new IllegalStateException("DOUYIN_APP_ID or DOUYIN_APP_SECRET is not set");
         }
 
         String body = JsonUtils.object2String(new AccessTokenRequest(
@@ -234,26 +234,26 @@ public class DouyinOpenApiService {
             HttpResponse<String> response = httpClient.send(request,
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (!isSuccessfulStatus(response.statusCode())) {
-                throw new IllegalStateException("获取抖音 access_token 失败，HTTP " + response.statusCode());
+                throw new IllegalStateException("douyin access_token failed, HTTP " + response.statusCode());
             }
 
             AccessTokenResponse result = JsonUtils.string2Object(response.body(), AccessTokenResponse.class);
             if (result == null || result.errNo() != 0) {
                 long errNo = result == null ? -1 : result.errNo();
-                String errTips = result == null ? "响应为空" : result.errTips();
+                String errTips = result == null ? "empty response" : result.errTips();
                 throw new IllegalStateException(
-                        "获取抖音 access_token 失败，err_no=" + errNo + ", err_tips=" + errTips);
+                        "douyin access_token failed, err_no=" + errNo + ", err_tips=" + errTips);
             }
             if (result.data() == null || StringUtils.isBlank(result.data().accessToken())) {
-                throw new IllegalStateException("获取抖音 access_token 失败，响应中没有 access_token");
+                throw new IllegalStateException("douyin access_token failed, response has no access_token");
             }
 
             return new AccessToken(result.data().accessToken(), result.data().expiresIn());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("获取抖音 access_token 被中断", exception);
+            throw new IllegalStateException("douyin access_token interrupted", exception);
         } catch (java.io.IOException exception) {
-            throw new IllegalStateException("请求抖音 getAccessToken 接口失败", exception);
+            throw new IllegalStateException("douyin getAccessToken request failed", exception);
         }
     }
 

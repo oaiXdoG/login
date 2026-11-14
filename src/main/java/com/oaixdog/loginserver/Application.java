@@ -27,8 +27,8 @@ public class Application {
         try {
             context = new ClassPathXmlApplicationContext("config.xml");
         } catch (RuntimeException e) {
-            // 事件定义在 net 开放端口之后才加载，失败时 net 的线程仍在运行，需要主动退出
-            log.error("启动失败", e);
+            // event definitions load after net opens the port; on failure the net threads are still running and the process must exit
+            log.error("startup failed", e);
             System.exit(1);
             return;
         }

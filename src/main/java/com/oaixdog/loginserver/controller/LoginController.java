@@ -30,7 +30,7 @@ public class LoginController {
     public void atLoginRequest(Session session, LoginRequest request, HttpAttachment attachment) {
         try {
             if (request == null) {
-                throw new BusinessException("登录请求不能为空");
+                throw new BusinessException("login request is required");
             }
             String loginIp = SessionUtils.toIp(session);
             String platform = request.getPlatform();
@@ -43,20 +43,20 @@ public class LoginController {
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             NetContext.getRouter().send(session, ApiResponse.success(data), attachment);
         } catch (BusinessException exception) {
-            log.warn("登录业务失败: {}", exception.getMessage());
+            log.warn("login rejected: {}", exception.getMessage());
             reportLoginFail(session, request, "business", exception.getMessage());
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             NetContext.getRouter().send(session, ApiResponse.businessError(exception.getCode(), exception.getMessage()), attachment);
         } catch (Exception e) {
-            log.error("登录接口执行失败", e);
+            log.error("login request failed", e);
             reportLoginFail(session, request, "system", e.getMessage());
             attachment.setHttpResponseStatus(HttpResponseStatus.INTERNAL_SERVER_ERROR);
-            NetContext.getRouter().send(session, ApiResponse.systemError(HttpResponseStatus.INTERNAL_SERVER_ERROR.code(), "服务器内部错误"), attachment);
+            NetContext.getRouter().send(session, ApiResponse.systemError(HttpResponseStatus.INTERNAL_SERVER_ERROR.code(), "internal server error"), attachment);
         }
     }
 
     /**
-     * 登录失败：type 为 business（版本过低、服务器维护中等）或 system（平台接口失败等）
+     * Login failure. type is business (client too old, maintenance, and so on) or system (platform call failed, and so on).
      */
     private void reportLoginFail(Session session, LoginRequest request, String type, String reason) {
         eventReportService.report("login_fail",

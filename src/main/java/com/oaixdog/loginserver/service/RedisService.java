@@ -43,7 +43,7 @@ public class RedisService {
         return Boolean.TRUE.equals(redisTemplate.expire(key, timeout));
     }
 
-    /** 执行 Lua 脚本（只操作一个 key），脚本返回 nil 时为 0 */
+    /** Run a Lua script on one key. A nil script result becomes 0. */
     public long execute(RedisScript<Long> script, String key, String... args) {
         Long result = redisTemplate.execute(script, List.of(key), (Object[]) args);
         return result == null ? 0 : result;

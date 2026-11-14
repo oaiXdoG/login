@@ -21,7 +21,7 @@
 
     <context:component-scan base-package="com.oaixdog.loginserver"/>
 
-    <!-- provider：模块 login，provider 名 login（与模块名、服务类型一致），调用方的 consumer 填 login；consumer：连上管理后台后上报（ServerReport），事件日志发给 log（EventReport） -->
+    <!-- provider: module login, provider name login (same as the module and the service type). Callers set consumer to login. consumer: report to the admin server after connect (ServerReport), and send event logs to log (EventReport). -->
     <net:net id="login" protocol-location="protocol.xml">
         <net:registry center="zookeeper" path="${zookeeper.path}" user="" password="">
             <net:address name="zookeeper" url="${zookeeper.address}"/>
@@ -32,12 +32,12 @@
         <net:consumers>
             <net:consumer consumer="admin"/>
             <net:consumer consumer="log"/>
-            <!-- 向游戏服要客户端连接地址，协议 ServerInfo -->
+            <!-- Ask the game server for the client address. Protocol ServerInfo. -->
             <net:consumer load-balancer="random" consumer="daoshinvgui"/>
         </net:consumers>
     </net:net>
 
-    <!-- 注册 @EventReceiver：AdminReportService 在连上管理后台时上报 -->
+    <!-- Registers @EventReceiver: AdminReportService reports when the admin server connects. -->
     <event:event id="eventBus"/>
 
     <scheduler:scheduler id="schedulerManager"/>

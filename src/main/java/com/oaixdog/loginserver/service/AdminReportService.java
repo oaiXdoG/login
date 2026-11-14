@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * 每连上一台管理后台（provider admin）就上报一次服务类型；管理后台重启后 zfoo 重新连上，会再次触发。
+ * Report the service type once each time an admin server (provider admin) connects. zfoo connects again after the admin restarts, which reports again.
  */
 @Service
 public class AdminReportService {
@@ -30,18 +30,18 @@ public class AdminReportService {
         }
         String nodeId = session.getConsumerRegister().getId();
         NetContext.getRouter().asyncAsk(session, REPORT, Message.class, null)
-                .notComplete(() -> log.warn("向管理后台上报失败或超时，节点={}", nodeId))
+                .notComplete(() -> log.warn("admin report failed or timed out, node={}", nodeId))
                 .whenComplete(answer -> {
                     if (answer.getCode() == 1) {
-                        log.info("已向管理后台上报，节点={}", nodeId);
+                        log.info("reported to admin, node={}", nodeId);
                     } else {
-                        log.error("管理后台拒绝上报，节点={}，原因：{}", nodeId, answer.getMessage());
+                        log.error("admin rejected report, node={}, reason={}", nodeId, answer.getMessage());
                     }
                 });
     }
 
     /**
-     * zfoo 按协议所属模块匹配对方的 protocol-module，能处理 ServerReport 的就是管理后台；没有任何管理后台连接时抛 RunException。
+     * zfoo matches the peer by protocol-module. A peer that accepts ServerReport is an admin server. RunException is thrown when no admin is connected.
      */
     private static boolean isAdmin(Session session) {
         try {
