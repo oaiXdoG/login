@@ -29,7 +29,7 @@ public class VersionController {
             if (request == null) {
                 throw new BusinessException("version request is required");
             }
-            VersionService.VersionCheckResult result = versionService.checkVersion(request.getClientVersion(), request.getResourceVersion());
+            VersionService.VersionCheckResult result = versionService.checkVersion(request.getPlatform(), request.getClientVersion(), request.getResourceVersion());
             VersionResponse data = VersionResponse.valueOf(result.serverClientVersion(), result.serverResourceVersion(), result.needClientUpdate(), result.needResourceUpdate());
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             NetContext.getRouter().send(session, ApiResponse.success(data), attachment);

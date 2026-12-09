@@ -9,6 +9,8 @@ import lombok.Setter;
 @Protocol(id = 5003)
 public class VersionRequest {
 
+    // Optional; blank means douyin.
+    private String platform;
     private String clientVersion;
     private String resourceVersion;
 

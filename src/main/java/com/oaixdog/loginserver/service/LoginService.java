@@ -1,13 +1,11 @@
 package com.oaixdog.loginserver.service;
 
 import com.oaixdog.loginserver.config.ApplicationProperties;
+import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.LoginUserMapper;
 import com.oaixdog.loginserver.pojo.LoginTicketData;
-import com.oaixdog.protocol.daoshinvgui.ServerInfo;
-import com.oaixdog.protocol.daoshinvgui.ServerInfoReply;
-import com.zfoo.net.NetContext;
 import com.zfoo.protocol.util.JsonUtils;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
@@ -32,9 +30,11 @@ public class LoginService {
     private final LoginTicketService loginTicketService;
     private final VersionService versionService;
     private final EventReportService eventReportService;
+    private final GameServerService gameServerService;
 
     public LoginResult login(String platform, String account, String token, String clientVersion, String resourceVersion, String loginIp) {
-        VersionService.VersionCheckResult versionResult = versionService.checkVersion(clientVersion, resourceVersion);
+        // Review build (version == review_client_version) goes to review servers; everyone else passes the version check and goes to online servers.
+        VersionService.VersionCheckResult versionResult = versionService.checkVersion(platform, clientVersion, resourceVersion);
         if (versionResult.needClientUpdate()) {
             throw new BusinessException("client version is too old, update to " + versionResult.serverClientVersion());
         }
@@ -42,7 +42,12 @@ public class LoginService {
             throw new BusinessException("client resource version is too old, update to " + versionResult.serverResourceVersion());
         }
 
-        ServerInfoReply logic = gameServer();
+        String serverGroup = versionResult.review() ? GameServer.GROUP_REVIEW : GameServer.GROUP_ONLINE;
+        GameServer gameServer = gameServerService.selectServer(versionResult.platform(), serverGroup);
+        if (gameServer == null) {
+            log.warn("no running game server, platform={}, group={}", versionResult.platform(), serverGroup);
+            throw new BusinessException(BusinessException.NO_AVAILABLE_SERVER, "server is under maintenance");
+        }
 
         LoginUser user;
         String loginPlatform;
@@ -91,25 +96,7 @@ public class LoginService {
                 "clientVersion", clientVersion,
                 "resourceVersion", resourceVersion);
 
-        return new LoginResult(loginTicket, logic.getHost(), logic.getPort());
-    }
-
-    /**
-     * Ask one game server for the address the client should connect to. Login returns maintenance when no game server is available or the call fails.
-     */
-    private ServerInfoReply gameServer() {
-        try {
-            ServerInfoReply reply = NetContext.getConsumer().syncAsk(new ServerInfo(), ServerInfoReply.class, null).packet();
-            if (reply == null || StringUtils.isBlank(reply.getHost()) || reply.getPort() <= 0) {
-                throw new BusinessException("server is under maintenance");
-            }
-            return reply;
-        } catch (BusinessException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            log.warn("failed to get game server address", exception);
-            throw new BusinessException("server is under maintenance");
-        }
+        return new LoginResult(loginTicket, gameServer.getHost(), gameServer.getPort());
     }
 
     private void startLiveDataTasks(long roomId) {

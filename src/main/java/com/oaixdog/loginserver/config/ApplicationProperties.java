@@ -23,6 +23,9 @@ public class ApplicationProperties {
     @Value("${ticket-expire-seconds}")
     private long ticketExpireSeconds;
 
+    @Value("${game-server.heartbeat-timeout-seconds}")
+    private long gameServerHeartbeatTimeoutSeconds;
+
     @Value("${douyin.app-id}")
     private String douyinAppId;
 

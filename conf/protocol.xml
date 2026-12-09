@@ -22,18 +22,13 @@
         <protocol location="com.oaixdog.protocol.log"/>
     </module>
 
-    <!-- Client HTTP protocol -->
+    <!-- login module: RPC from game servers and admin (com.oaixdog.protocol.login, ids 500-599), plus the client HTTP protocol (ids 5002-5005) -->
     <module id="5" name="login">
+        <protocol location="com.oaixdog.protocol.login"/>
         <protocol location="com.oaixdog.loginserver.protocol.LoginRequest"/>
         <protocol location="com.oaixdog.loginserver.protocol.VersionRequest"/>
         <protocol location="com.oaixdog.loginserver.protocol.LoginResponse"/>
         <protocol location="com.oaixdog.loginserver.protocol.VersionResponse"/>
-    </module>
-
-    <!-- The login server consumes the game server. ServerInfo returns the host and port the client should connect to. -->
-    <module id="7" name="daoshinvgui">
-        <protocol location="com.oaixdog.protocol.daoshinvgui.ServerInfo"/>
-        <protocol location="com.oaixdog.protocol.daoshinvgui.ServerInfoReply"/>
     </module>
 
 </protocols>
