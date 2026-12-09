@@ -41,18 +41,3 @@ CREATE TABLE game_server (
     CONSTRAINT uk_game_server_server_id UNIQUE (server_id),
     CONSTRAINT ck_game_server_group CHECK (server_group IN ('online', 'review'))
 );
-
--- Upgrade an existing database (game_version keyed by app_id) to the tables above:
--- ALTER TABLE game_version ADD COLUMN platform VARCHAR(32);
--- UPDATE game_version SET platform = 'douyin';
--- ALTER TABLE game_version ALTER COLUMN platform SET NOT NULL;
--- ALTER TABLE game_version DROP COLUMN app_id;
--- ALTER TABLE game_version ADD CONSTRAINT uk_game_version_platform UNIQUE (platform);
--- ALTER TABLE game_version ADD COLUMN review_client_version VARCHAR(64);
--- then CREATE TABLE game_server as above.
---
--- If game_server already exists with server_id as the primary key, add id and move the primary key to it:
--- ALTER TABLE game_server DROP CONSTRAINT game_server_pkey;
--- ALTER TABLE game_server ADD COLUMN id BIGSERIAL;
--- ALTER TABLE game_server ADD CONSTRAINT game_server_pkey PRIMARY KEY (id);
--- ALTER TABLE game_server ADD CONSTRAINT uk_game_server_server_id UNIQUE (server_id);
