@@ -4,6 +4,10 @@ import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.GameVersion;
 import com.oaixdog.loginserver.service.GameServerService;
 import com.oaixdog.loginserver.service.VersionService;
+import com.oaixdog.loginserver.pojo.GamePlatform;
+import com.oaixdog.protocol.login.GamePlatformInfo;
+import com.oaixdog.protocol.login.GamePlatformList;
+import com.oaixdog.protocol.login.GamePlatformListResult;
 import com.oaixdog.protocol.login.GameServerInfo;
 import com.oaixdog.protocol.login.GameServerList;
 import com.oaixdog.protocol.login.GameServerRemove;
@@ -58,6 +62,22 @@ public class GameServerController {
         result.setCode(1);
         result.setMessage("");
         result.setServers(servers);
+        reply(session, result, attachment);
+    }
+
+    @PacketReceiver
+    public void atGamePlatformList(Session session, GamePlatformList request, SignalAttachment attachment) {
+        List<GamePlatformInfo> platforms = new ArrayList<>();
+        for (GamePlatform platform : GamePlatform.values()) {
+            GamePlatformInfo info = new GamePlatformInfo();
+            info.setCode(platform.getCode());
+            info.setName(platform.getDisplayName());
+            platforms.add(info);
+        }
+        GamePlatformListResult result = new GamePlatformListResult();
+        result.setCode(1);
+        result.setMessage("");
+        result.setPlatforms(platforms);
         reply(session, result, attachment);
     }
 

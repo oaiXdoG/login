@@ -3,6 +3,7 @@ package com.oaixdog.loginserver.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.mapper.GameServerMapper;
+import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -70,6 +71,9 @@ public class GameServerService implements InitializingBean {
         }
         if (StringUtils.isBlank(platform)) {
             throw new IllegalArgumentException("platform is required");
+        }
+        if (GamePlatform.of(platform) == null) {
+            throw new IllegalArgumentException("unsupported platform " + platform.trim());
         }
         if (sshPort < 0 || sshPort > 65535) {
             throw new IllegalArgumentException("ssh port is invalid");

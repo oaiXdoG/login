@@ -5,6 +5,7 @@ import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.LoginUserMapper;
+import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.oaixdog.loginserver.pojo.LoginTicketData;
 import com.zfoo.protocol.util.JsonUtils;
 import com.zfoo.protocol.util.StringUtils;
@@ -20,7 +21,6 @@ import java.util.List;
 public class LoginService {
 
     private static final int LIVE_DATA_TASK_RETRY_TIMES = 3;
-    private static final String DOUYIN_PLATFORM = "douyin";
     private static final String LOCAL_PLATFORM = "local";
     private static final List<String> LIVE_DATA_MESSAGE_TYPES = List.of("live_comment", "live_gift", "live_like", "live_fansclub");
 
@@ -60,7 +60,7 @@ public class LoginService {
             if (StringUtils.isBlank(platform)) {
                 throw new BusinessException("login platform is required");
             }
-            if (!DOUYIN_PLATFORM.equalsIgnoreCase(platform.trim())) {
+            if (GamePlatform.of(platform) != GamePlatform.DOUYIN) {
                 throw new BusinessException("unsupported login platform " + platform.trim());
             }
             if (StringUtils.isBlank(token)) {
@@ -73,12 +73,12 @@ public class LoginService {
             if (StringUtils.isBlank(liveRoomInfo.anchorOpenId())) {
                 throw new IllegalStateException("douyin room info has no anchor id");
             }
-            loginPlatform = DOUYIN_PLATFORM;
+            loginPlatform = GamePlatform.DOUYIN.getCode();
             roomId = String.valueOf(liveRoomInfo.roomId());
             startLiveDataTasks(liveRoomInfo.roomId());
             String nickname = liveRoomInfo.nickName() == null ? "" : liveRoomInfo.nickName();
             String avatarUrl = liveRoomInfo.avatarUrl() == null ? "" : liveRoomInfo.avatarUrl();
-            user = loginUserMapper.upsert(DOUYIN_PLATFORM, properties.getDouyinAppId(), liveRoomInfo.anchorOpenId(), nickname, avatarUrl, loginIp);
+            user = loginUserMapper.upsert(GamePlatform.DOUYIN.getCode(), properties.getDouyinAppId(), liveRoomInfo.anchorOpenId(), nickname, avatarUrl, loginIp);
         }
 
         // The ticket carries an expiry. The game server rejects it after expireAt, and the client must log in again.

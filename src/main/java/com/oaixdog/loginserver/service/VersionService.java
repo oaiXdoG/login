@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.entity.GameVersion;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.GameVersionMapper;
+import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -25,7 +26,7 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class VersionService implements InitializingBean {
 
-    public static final String DEFAULT_PLATFORM = "douyin";
+    public static final String DEFAULT_PLATFORM = GamePlatform.DOUYIN.getCode();
 
     private static final Logger log = LoggerFactory.getLogger(VersionService.class);
     private static final Pattern VERSION_PATTERN = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+");
@@ -92,6 +93,9 @@ public class VersionService implements InitializingBean {
             throw new IllegalArgumentException("platform is required");
         }
         platform = normalizePlatform(platform);
+        if (GamePlatform.of(platform) == null) {
+            throw new IllegalArgumentException("unsupported platform " + platform);
+        }
         if (StringUtils.isBlank(clientVersion) || !VERSION_PATTERN.matcher(clientVersion.trim()).matches()) {
             throw new IllegalArgumentException("client version format is invalid");
         }
