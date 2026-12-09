@@ -6,6 +6,8 @@ import com.oaixdog.loginserver.service.GameServerService;
 import com.oaixdog.loginserver.service.VersionService;
 import com.oaixdog.protocol.login.GameServerInfo;
 import com.oaixdog.protocol.login.GameServerList;
+import com.oaixdog.protocol.login.GameServerRemove;
+import com.oaixdog.protocol.login.GameServerSave;
 import com.oaixdog.protocol.login.GameServerListResult;
 import com.oaixdog.protocol.login.GameVersionInfo;
 import com.oaixdog.protocol.login.GameVersionList;
@@ -25,7 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * RPC entry of the login module (com.oaixdog.protocol.login): server list and version management from admin.
+ * RPC entry of the login module (com.oaixdog.protocol.login): server list and server/version management from admin.
  */
 @Component
 @RequiredArgsConstructor
@@ -89,6 +91,42 @@ public class GameServerController {
         } catch (RuntimeException exception) {
             log.error("failed to save game version", exception);
             reply(session, Message.valueError("save failed: " + exception.getMessage()), attachment);
+        }
+    }
+
+    @PacketReceiver
+    public void atGameServerSave(Session session, GameServerSave request, SignalAttachment attachment) {
+        GameServerInfo server = request.getServer();
+        if (server == null) {
+            reply(session, Message.valueError("server is required"), attachment);
+            return;
+        }
+        try {
+            gameServerService.saveGameServer(server.getServerId(), server.getServerGroup(), server.getHost(), server.getPort(), server.getPlatform(),
+                    server.getSshHost(), server.getSshPort(), server.getSshUser(), server.getDeployDir());
+            log.info("game server saved, serverId={}, serverGroup={}, host={}, port={}, platform={}, sshHost={}, sshPort={}, sshUser={}, deployDir={}",
+                    server.getServerId(), server.getServerGroup(), server.getHost(), server.getPort(), server.getPlatform(),
+                    server.getSshHost(), server.getSshPort(), server.getSshUser(), server.getDeployDir());
+            reply(session, Message.valueSuccess(""), attachment);
+        } catch (IllegalArgumentException exception) {
+            reply(session, Message.valueError(exception.getMessage()), attachment);
+        } catch (RuntimeException exception) {
+            log.error("failed to save game server", exception);
+            reply(session, Message.valueError("save failed: " + exception.getMessage()), attachment);
+        }
+    }
+
+    @PacketReceiver
+    public void atGameServerRemove(Session session, GameServerRemove request, SignalAttachment attachment) {
+        try {
+            gameServerService.removeGameServer(request.getServerId());
+            log.info("game server removed, serverId={}", request.getServerId());
+            reply(session, Message.valueSuccess(""), attachment);
+        } catch (IllegalArgumentException exception) {
+            reply(session, Message.valueError(exception.getMessage()), attachment);
+        } catch (RuntimeException exception) {
+            log.error("failed to remove game server", exception);
+            reply(session, Message.valueError("remove failed: " + exception.getMessage()), attachment);
         }
     }
 
