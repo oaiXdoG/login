@@ -22,9 +22,13 @@
         <protocol location="com.oaixdog.protocol.log"/>
     </module>
 
-    <!-- login module: RPC from admin (com.oaixdog.protocol.login, ids 500-599), plus the client HTTP protocol (ids 5002-5005) -->
+    <!-- RPC between services: login module. The login server is the provider; admin and other callers load the same module. -->
     <module id="5" name="login">
         <protocol location="com.oaixdog.protocol.login"/>
+    </module>
+
+    <!-- Client HTTP protocol, internal to the login server (ids 2000-2099). Not part of any RPC module. -->
+    <module id="20" name="client">
         <protocol location="com.oaixdog.loginserver.protocol.LoginRequest"/>
         <protocol location="com.oaixdog.loginserver.protocol.VersionRequest"/>
         <protocol location="com.oaixdog.loginserver.protocol.LoginResponse"/>

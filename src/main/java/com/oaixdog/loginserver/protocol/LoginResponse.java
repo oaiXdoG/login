@@ -6,7 +6,7 @@ import lombok.Setter;
 
 @Setter
 @Getter
-@Protocol(id = 5004)
+@Protocol(id = 2002)
 public class LoginResponse {
 
     private String loginTicket;

@@ -6,7 +6,7 @@ import lombok.Setter;
 
 @Setter
 @Getter
-@Protocol(id = 5003)
+@Protocol(id = 2001)
 public class VersionRequest {
 
     // Optional; blank means douyin.
