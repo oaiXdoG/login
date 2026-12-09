@@ -46,6 +46,10 @@ public class GameServerController {
             info.setHost(gameServer.getHost());
             info.setPort(gameServer.getPort() == null ? 0 : gameServer.getPort());
             info.setPlatform(gameServer.getPlatform());
+            info.setSshHost(gameServer.getSshHost() == null ? "" : gameServer.getSshHost());
+            info.setSshPort(gameServer.getSshPort() == null ? 0 : gameServer.getSshPort());
+            info.setSshUser(gameServer.getSshUser() == null ? "" : gameServer.getSshUser());
+            info.setDeployDir(gameServer.getDeployDir() == null ? "" : gameServer.getDeployDir());
             servers.add(info);
         }
         GameServerListResult result = new GameServerListResult();

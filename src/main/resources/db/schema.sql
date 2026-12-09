@@ -36,6 +36,11 @@ CREATE TABLE game_server (
     host VARCHAR(256) NOT NULL,
     port INTEGER NOT NULL,
     platform VARCHAR(32) NOT NULL,
+    -- These four fields are for admin operations only (SSH to ssh_host and run deploy_dir/bin/start.sh, stop.sh, or restart.sh); they are not sent in the client protocol.
+    ssh_host VARCHAR(256) NOT NULL DEFAULT '',
+    ssh_port INTEGER NOT NULL DEFAULT 22,
+    ssh_user VARCHAR(64) NOT NULL DEFAULT '',
+    deploy_dir VARCHAR(256) NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_game_server_server_id UNIQUE (server_id),

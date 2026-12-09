@@ -25,6 +25,10 @@ public class GameServer {
     private String host;
     private Integer port;
     private String platform;
+    private String sshHost;
+    private Integer sshPort;
+    private String sshUser;
+    private String deployDir;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
 
