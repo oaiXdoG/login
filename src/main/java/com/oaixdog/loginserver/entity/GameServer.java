@@ -16,7 +16,10 @@ public class GameServer {
     public static final String GROUP_ONLINE = "online";
     public static final String GROUP_REVIEW = "review";
 
-    @TableId(type = IdType.INPUT)
+    // Row key only. Servers are identified by serverId everywhere in login.
+    @TableId(type = IdType.AUTO)
+    private Long id;
+    // Business number, assigned by hand, unique.
     private Integer serverId;
     private String serverGroup;
     private String host;

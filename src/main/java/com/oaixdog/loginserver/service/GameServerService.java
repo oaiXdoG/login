@@ -26,6 +26,7 @@ public class GameServerService implements InitializingBean {
 
     private final GameServerMapper gameServerMapper;
 
+    // Keyed by server_id (the business number), not by the row id.
     private final Map<Integer, GameServer> gameServerCache = new ConcurrentHashMap<>();
 
     @Override
