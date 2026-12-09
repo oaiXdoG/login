@@ -21,7 +21,7 @@
 
     <context:component-scan base-package="com.oaixdog.loginserver"/>
 
-    <!-- provider: module login, provider name login (same as the module and the service type). Callers set consumer to login. Game servers send ServerHeartbeat; admin lists servers, sets maintenance, lists and saves versions. consumer: report to the admin server after connect (ServerReport), and send event logs to log (EventReport). -->
+    <!-- provider: module login, provider name login (same as the module and the service type). Callers set consumer to login. Admin lists servers, lists and saves versions. consumer: report to the admin server after connect (ServerReport), and send event logs to log (EventReport). -->
     <net:net id="login" protocol-location="protocol.xml">
         <net:registry center="zookeeper" path="${zookeeper.path}" user="" password="">
             <net:address name="zookeeper" url="${zookeeper.address}"/>

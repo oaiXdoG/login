@@ -26,8 +26,8 @@ CREATE TABLE game_version (
     CONSTRAINT uk_game_version_platform UNIQUE (platform)
 );
 
--- Game servers login can route clients to. server_id is the id the game server sends in ServerHeartbeat.
--- server_group: online or review. Physical state (running, stopped, maintenance) lives only in login memory.
+-- Game servers login routes clients to: one online and one review server per platform.
+-- server_group: online or review.
 CREATE TABLE game_server (
     server_id INTEGER PRIMARY KEY,
     server_group VARCHAR(16) NOT NULL,

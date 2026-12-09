@@ -22,7 +22,7 @@
         <protocol location="com.oaixdog.protocol.log"/>
     </module>
 
-    <!-- login module: RPC from game servers and admin (com.oaixdog.protocol.login, ids 500-599), plus the client HTTP protocol (ids 5002-5005) -->
+    <!-- login module: RPC from admin (com.oaixdog.protocol.login, ids 500-599), plus the client HTTP protocol (ids 5002-5005) -->
     <module id="5" name="login">
         <protocol location="com.oaixdog.protocol.login"/>
         <protocol location="com.oaixdog.loginserver.protocol.LoginRequest"/>

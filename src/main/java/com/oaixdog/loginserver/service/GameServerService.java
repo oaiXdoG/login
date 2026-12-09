@@ -1,6 +1,6 @@
 package com.oaixdog.loginserver.service;
 
-import com.oaixdog.loginserver.config.ApplicationProperties;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.mapper.GameServerMapper;
 import lombok.RequiredArgsConstructor;
@@ -13,15 +13,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * game_server rows plus each server's physical state.
- * Rows: loaded into memory at startup; reads hit memory first, then the DB on a miss (and fill memory).
- * Physical state lives only in memory: running when a heartbeat arrived within the timeout, stopped otherwise,
- * maintenance when the admin set it (heartbeats are still accepted, but the server is not selected). After a login restart every server is stopped and not in maintenance.
+ * game_server rows, loaded into memory at startup. Reads hit memory first, then the DB on a miss (and fill memory).
  */
 @Service
 @RequiredArgsConstructor
@@ -29,29 +24,9 @@ public class GameServerService implements InitializingBean {
 
     private static final Logger log = LoggerFactory.getLogger(GameServerService.class);
 
-    private final ApplicationProperties properties;
     private final GameServerMapper gameServerMapper;
 
     private final Map<Integer, GameServer> gameServerCache = new ConcurrentHashMap<>();
-    // serverId -> last heartbeat time, epoch millis
-    private final Map<Integer, Long> lastHeartbeats = new ConcurrentHashMap<>();
-    private final Set<Integer> maintenanceServers = ConcurrentHashMap.newKeySet();
-
-    public enum ServerStatus {
-        RUNNING("running"),
-        STOPPED("stopped"),
-        MAINTENANCE("maintenance");
-
-        private final String value;
-
-        ServerStatus(String value) {
-            this.value = value;
-        }
-
-        public String value() {
-            return value;
-        }
-    }
 
     @Override
     public void afterPropertiesSet() {
@@ -61,22 +36,9 @@ public class GameServerService implements InitializingBean {
             }
             log.info("preloaded game_server, count={}", gameServerCache.size());
         } catch (RuntimeException exception) {
-            // Do not block startup; a server is loaded on demand when its first heartbeat arrives.
+            // Do not block startup; servers are loaded on demand.
             log.warn("failed to preload game_server, will load on demand", exception);
         }
-    }
-
-    public GameServer getGameServer(int serverId) {
-        GameServer gameServer = gameServerCache.get(serverId);
-        if (gameServer != null) {
-            return gameServer;
-        }
-        gameServer = gameServerMapper.selectById(serverId);
-        if (gameServer == null) {
-            return null;
-        }
-        GameServer existing = gameServerCache.putIfAbsent(serverId, gameServer);
-        return existing != null ? existing : gameServer;
     }
 
     public List<GameServer> listGameServers() {
@@ -86,58 +48,31 @@ public class GameServerService implements InitializingBean {
     }
 
     /**
-     * @return false when serverId is not in game_server
+     * The server of the platform and group (online / review), or null when there is none. With several rows the smallest server_id wins.
      */
-    public boolean heartbeat(int serverId) {
-        if (getGameServer(serverId) == null) {
-            return false;
+    public GameServer findServer(String platform, String serverGroup) {
+        GameServer found = findInCache(platform, serverGroup);
+        if (found != null) {
+            return found;
         }
-        lastHeartbeats.put(serverId, System.currentTimeMillis());
-        return true;
+        List<GameServer> rows = gameServerMapper.selectList(Wrappers.<GameServer>lambdaQuery()
+                .eq(GameServer::getPlatform, platform)
+                .eq(GameServer::getServerGroup, serverGroup));
+        for (GameServer row : rows) {
+            gameServerCache.putIfAbsent(row.getServerId(), row);
+        }
+        return findInCache(platform, serverGroup);
     }
 
-    /**
-     * @return false when serverId is not in game_server
-     */
-    public boolean setMaintenance(int serverId, boolean maintenance) {
-        if (getGameServer(serverId) == null) {
-            return false;
-        }
-        if (maintenance) {
-            maintenanceServers.add(serverId);
-        } else {
-            maintenanceServers.remove(serverId);
-        }
-        return true;
-    }
-
-    public ServerStatus status(int serverId) {
-        if (maintenanceServers.contains(serverId)) {
-            return ServerStatus.MAINTENANCE;
-        }
-        Long lastHeartbeat = lastHeartbeats.get(serverId);
-        long timeoutMillis = properties.getGameServerHeartbeatTimeoutSeconds() * 1000L;
-        if (lastHeartbeat != null && System.currentTimeMillis() - lastHeartbeat <= timeoutMillis) {
-            return ServerStatus.RUNNING;
-        }
-        return ServerStatus.STOPPED;
-    }
-
-    /**
-     * A random running server of the platform and group, or null when there is none.
-     */
-    public GameServer selectServer(String platform, String serverGroup) {
-        List<GameServer> candidates = new ArrayList<>();
+    private GameServer findInCache(String platform, String serverGroup) {
+        GameServer found = null;
         for (GameServer gameServer : gameServerCache.values()) {
             if (platform.equals(VersionService.normalizePlatform(gameServer.getPlatform()))
                     && serverGroup.equals(gameServer.getServerGroup())
-                    && status(gameServer.getServerId()) == ServerStatus.RUNNING) {
-                candidates.add(gameServer);
+                    && (found == null || gameServer.getServerId() < found.getServerId())) {
+                found = gameServer;
             }
         }
-        if (candidates.isEmpty()) {
-            return null;
-        }
-        return candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
+        return found;
     }
 }

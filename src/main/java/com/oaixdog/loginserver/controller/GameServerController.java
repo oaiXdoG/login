@@ -7,12 +7,10 @@ import com.oaixdog.loginserver.service.VersionService;
 import com.oaixdog.protocol.login.GameServerInfo;
 import com.oaixdog.protocol.login.GameServerList;
 import com.oaixdog.protocol.login.GameServerListResult;
-import com.oaixdog.protocol.login.GameServerMaintenance;
 import com.oaixdog.protocol.login.GameVersionInfo;
 import com.oaixdog.protocol.login.GameVersionList;
 import com.oaixdog.protocol.login.GameVersionListResult;
 import com.oaixdog.protocol.login.GameVersionSave;
-import com.oaixdog.protocol.login.ServerHeartbeat;
 import com.zfoo.net.NetContext;
 import com.zfoo.net.anno.PacketReceiver;
 import com.zfoo.net.packet.common.Message;
@@ -27,7 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * RPC entry of the login module (com.oaixdog.protocol.login): heartbeats from game servers, and server / version management from admin.
+ * RPC entry of the login module (com.oaixdog.protocol.login): server list and version management from admin.
  */
 @Component
 @RequiredArgsConstructor
@@ -37,14 +35,6 @@ public class GameServerController {
 
     private final GameServerService gameServerService;
     private final VersionService versionService;
-
-    /** No reply. An unknown serverId (not in game_server) is logged and ignored. */
-    @PacketReceiver
-    public void atServerHeartbeat(Session session, ServerHeartbeat heartbeat) {
-        if (!gameServerService.heartbeat(heartbeat.getServerId())) {
-            log.warn("heartbeat from unknown game server, serverId={}", heartbeat.getServerId());
-        }
-    }
 
     @PacketReceiver
     public void atGameServerList(Session session, GameServerList request, SignalAttachment attachment) {
@@ -56,7 +46,6 @@ public class GameServerController {
             info.setHost(gameServer.getHost());
             info.setPort(gameServer.getPort() == null ? 0 : gameServer.getPort());
             info.setPlatform(gameServer.getPlatform());
-            info.setStatus(gameServerService.status(gameServer.getServerId()).value());
             servers.add(info);
         }
         GameServerListResult result = new GameServerListResult();
@@ -64,16 +53,6 @@ public class GameServerController {
         result.setMessage("");
         result.setServers(servers);
         reply(session, result, attachment);
-    }
-
-    @PacketReceiver
-    public void atGameServerMaintenance(Session session, GameServerMaintenance request, SignalAttachment attachment) {
-        if (!gameServerService.setMaintenance(request.getServerId(), request.isMaintenance())) {
-            reply(session, Message.valueError("game server not found, serverId=" + request.getServerId()), attachment);
-            return;
-        }
-        log.info("game server maintenance changed, serverId={}, maintenance={}", request.getServerId(), request.isMaintenance());
-        reply(session, Message.valueSuccess(""), attachment);
     }
 
     @PacketReceiver

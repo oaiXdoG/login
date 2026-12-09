@@ -43,9 +43,9 @@ public class LoginService {
         }
 
         String serverGroup = versionResult.review() ? GameServer.GROUP_REVIEW : GameServer.GROUP_ONLINE;
-        GameServer gameServer = gameServerService.selectServer(versionResult.platform(), serverGroup);
+        GameServer gameServer = gameServerService.findServer(versionResult.platform(), serverGroup);
         if (gameServer == null) {
-            log.warn("no running game server, platform={}, group={}", versionResult.platform(), serverGroup);
+            log.warn("no game server, platform={}, group={}", versionResult.platform(), serverGroup);
             throw new BusinessException(BusinessException.NO_AVAILABLE_SERVER, "server is under maintenance");
         }
 
