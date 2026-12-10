@@ -22,7 +22,7 @@ public class LoginUser {
     private String nickname;
     private String avatarUrl;
     private String loginIp;
-    // The server this user always logs in to; null: routed by client version.
+    // The server this user logs in to, set by hand; null: the online server. A review build goes to the review server regardless.
     private Integer serverId;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;

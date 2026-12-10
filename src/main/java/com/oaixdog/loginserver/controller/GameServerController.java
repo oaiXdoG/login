@@ -1,14 +1,21 @@
 package com.oaixdog.loginserver.controller;
 
 import com.oaixdog.loginserver.entity.GamePatch;
+import com.oaixdog.loginserver.entity.GamePatchGray;
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.GameVersion;
 import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.service.GameServerService;
 import com.oaixdog.loginserver.service.GameUserService;
+import com.oaixdog.loginserver.service.PatchGrayService;
 import com.oaixdog.loginserver.service.VersionService;
 import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.oaixdog.protocol.login.GamePatchAdd;
+import com.oaixdog.protocol.login.GamePatchGrayAdd;
+import com.oaixdog.protocol.login.GamePatchGrayInfo;
+import com.oaixdog.protocol.login.GamePatchGrayList;
+import com.oaixdog.protocol.login.GamePatchGrayListResult;
+import com.oaixdog.protocol.login.GamePatchGrayRemove;
 import com.oaixdog.protocol.login.GamePatchInfo;
 import com.oaixdog.protocol.login.GamePatchList;
 import com.oaixdog.protocol.login.GamePatchListResult;
@@ -25,7 +32,6 @@ import com.oaixdog.protocol.login.GameServerListResult;
 import com.oaixdog.protocol.login.GameUserInfo;
 import com.oaixdog.protocol.login.GameUserList;
 import com.oaixdog.protocol.login.GameUserListResult;
-import com.oaixdog.protocol.login.GameUserServerSave;
 import com.oaixdog.protocol.login.GameVersionInfo;
 import com.oaixdog.protocol.login.GameVersionList;
 import com.oaixdog.protocol.login.GameVersionListResult;
@@ -35,6 +41,7 @@ import com.zfoo.net.anno.PacketReceiver;
 import com.zfoo.net.packet.common.Message;
 import com.zfoo.net.router.attachment.SignalAttachment;
 import com.zfoo.net.session.Session;
+import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,9 +49,11 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
- * RPC entry of the login module (com.oaixdog.protocol.login): servers, versions, client patches and user bindings managed from admin.
+ * RPC entry of the login module (com.oaixdog.protocol.login): servers, versions, client patches and their gray list managed from admin.
  */
 @Component
 @RequiredArgsConstructor
@@ -54,6 +63,7 @@ public class GameServerController {
 
     private final GameServerService gameServerService;
     private final VersionService versionService;
+    private final PatchGrayService patchGrayService;
     private final GameUserService gameUserService;
 
     @PacketReceiver
@@ -241,6 +251,67 @@ public class GameServerController {
     }
 
     @PacketReceiver
+    public void atGamePatchGrayList(Session session, GamePatchGrayList request, SignalAttachment attachment) {
+        GamePatchGrayListResult result = new GamePatchGrayListResult();
+        try {
+            List<GamePatchGray> grays = patchGrayService.listGrays();
+            List<Long> userIds = grays.stream().filter(gray -> GamePatchGray.TYPE_USER.equals(gray.getType())).map(gray -> Long.valueOf(gray.getValue())).toList();
+            Map<String, LoginUser> users = gameUserService.listUsersById(userIds).stream().collect(Collectors.toMap(user -> String.valueOf(user.getId()), user -> user));
+            List<GamePatchGrayInfo> infos = new ArrayList<>();
+            for (GamePatchGray gray : grays) {
+                GamePatchGrayInfo info = new GamePatchGrayInfo();
+                info.setId(gray.getId());
+                info.setType(gray.getType());
+                info.setValue(gray.getValue());
+                info.setRemark(gray.getRemark());
+                LoginUser user = GamePatchGray.TYPE_USER.equals(gray.getType()) ? users.get(gray.getValue()) : null;
+                info.setUserName(user == null ? "" : StringUtils.isNotBlank(user.getNickname()) ? user.getNickname() : user.getAccount());
+                infos.add(info);
+            }
+            result.setCode(1);
+            result.setMessage("");
+            result.setGrays(infos);
+        } catch (RuntimeException exception) {
+            log.error("failed to list patch grays", exception);
+            result.setMessage("list failed: " + exception.getMessage());
+        }
+        reply(session, result, attachment);
+    }
+
+    @PacketReceiver
+    public void atGamePatchGrayAdd(Session session, GamePatchGrayAdd request, SignalAttachment attachment) {
+        GamePatchGrayInfo gray = request.getGray();
+        if (gray == null) {
+            reply(session, Message.valueError("gray is required"), attachment);
+            return;
+        }
+        try {
+            patchGrayService.addGray(gray.getType(), gray.getValue(), gray.getRemark());
+            log.info("patch gray added, type={}, value={}, remark={}", gray.getType(), gray.getValue(), gray.getRemark());
+            reply(session, Message.valueSuccess(""), attachment);
+        } catch (IllegalArgumentException exception) {
+            reply(session, Message.valueError(exception.getMessage()), attachment);
+        } catch (RuntimeException exception) {
+            log.error("GamePatchGrayAdd failed", exception);
+            reply(session, Message.valueError("failed: " + exception.getMessage()), attachment);
+        }
+    }
+
+    @PacketReceiver
+    public void atGamePatchGrayRemove(Session session, GamePatchGrayRemove request, SignalAttachment attachment) {
+        try {
+            patchGrayService.removeGray(request.getId());
+            log.info("patch gray removed, id={}", request.getId());
+            reply(session, Message.valueSuccess(""), attachment);
+        } catch (IllegalArgumentException exception) {
+            reply(session, Message.valueError(exception.getMessage()), attachment);
+        } catch (RuntimeException exception) {
+            log.error("GamePatchGrayRemove failed", exception);
+            reply(session, Message.valueError("failed: " + exception.getMessage()), attachment);
+        }
+    }
+
+    @PacketReceiver
     public void atGameUserList(Session session, GameUserList request, SignalAttachment attachment) {
         GameUserListResult result = new GameUserListResult();
         try {
@@ -251,8 +322,6 @@ public class GameServerController {
                 info.setPlatform(user.getPlatform());
                 info.setAccount(user.getAccount() == null ? "" : user.getAccount());
                 info.setNickname(user.getNickname());
-                info.setOpenId(user.getAnchorOpenId());
-                info.setServerId(user.getServerId() == null ? 0 : user.getServerId());
                 users.add(info);
             }
             result.setCode(1);
@@ -263,20 +332,6 @@ public class GameServerController {
             result.setMessage("list failed: " + exception.getMessage());
         }
         reply(session, result, attachment);
-    }
-
-    @PacketReceiver
-    public void atGameUserServerSave(Session session, GameUserServerSave request, SignalAttachment attachment) {
-        try {
-            gameUserService.saveUserServer(request.getUserId(), request.getServerId());
-            log.info("user server saved, userId={}, serverId={}", request.getUserId(), request.getServerId());
-            reply(session, Message.valueSuccess(""), attachment);
-        } catch (IllegalArgumentException exception) {
-            reply(session, Message.valueError(exception.getMessage()), attachment);
-        } catch (RuntimeException exception) {
-            log.error("GameUserServerSave failed", exception);
-            reply(session, Message.valueError("failed: " + exception.getMessage()), attachment);
-        }
     }
 
     private static GameVersionInfo toInfo(GameVersion gameVersion) {

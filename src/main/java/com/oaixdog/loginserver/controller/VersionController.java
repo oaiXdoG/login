@@ -10,6 +10,7 @@ import com.zfoo.net.NetContext;
 import com.zfoo.net.anno.PacketReceiver;
 import com.zfoo.net.router.attachment.HttpAttachment;
 import com.zfoo.net.session.Session;
+import com.zfoo.net.util.SessionUtils;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -31,7 +32,7 @@ public class VersionController {
                 throw new BusinessException("version request is required");
             }
             VersionService.VersionCheckResult result = loginService.checkVersion(request.getPlatform(), request.getAccount(), request.getToken(),
-                    request.getClientVersion(), request.getResourceVersion());
+                    request.getClientVersion(), request.getResourceVersion(), SessionUtils.toIp(session));
             VersionResponse data = VersionResponse.valueOf(result.serverClientVersion(), result.serverResourceVersion(), result.needClientUpdate(), result.needResourceUpdate(),
                     result.patchUrl(), result.patchSha256(), result.patchSize());
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);

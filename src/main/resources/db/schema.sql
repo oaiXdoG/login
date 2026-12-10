@@ -7,14 +7,13 @@ CREATE TABLE login_user (
     nickname VARCHAR(256) NOT NULL DEFAULT '',
     avatar_url TEXT NOT NULL DEFAULT '',
     login_ip VARCHAR(64) NOT NULL DEFAULT '',
-    -- game_server.server_id this user always logs in to (test accounts). NULL: routed by client version.
+    -- game_server.server_id this user logs in to, set by hand. NULL: the online server. A review build goes to the review server regardless.
     server_id INTEGER,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_login_user_account UNIQUE (account),
     CONSTRAINT uk_login_user_platform_app_anchor UNIQUE (platform, app_id, anchor_open_id)
 );
-CREATE INDEX idx_login_user_server_id ON login_user (server_id) WHERE server_id IS NOT NULL;
 
 -- One row per platform (login request field platform, lower case, e.g. douyin).
 -- review_client_version: a client whose version equals it goes to the review servers of that platform. NULL means no review build.
@@ -30,7 +29,7 @@ CREATE TABLE game_version (
 );
 
 -- Client resource patches (.pck), one row per patch. A patch brings the full package client_version to resource_version.
--- published = false: only offered to users bound to a review server. Publishing sets game_version.resource_version to it.
+-- published = false: gray, only offered to users matching game_patch_gray. true: offered to everyone. Publishing sets game_version.resource_version to it.
 CREATE TABLE game_patch (
     id BIGSERIAL PRIMARY KEY,
     platform VARCHAR(32) NOT NULL,
@@ -42,6 +41,17 @@ CREATE TABLE game_patch (
     published BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_game_patch_version UNIQUE (platform, client_version, resource_version)
+);
+
+-- Who gets the gray patches: one list for all of them, matching any row is enough. Empty: nobody.
+-- type: ip (client IPv4 address), user (login_user.id) or server (login_user.server_id). value must be equal.
+CREATE TABLE game_patch_gray (
+    id BIGSERIAL PRIMARY KEY,
+    type VARCHAR(16) NOT NULL,
+    value VARCHAR(64) NOT NULL,
+    remark VARCHAR(100) NOT NULL DEFAULT '',
+    CONSTRAINT uk_game_patch_gray UNIQUE (type, value),
+    CONSTRAINT ck_game_patch_gray_type CHECK (type IN ('ip', 'user', 'server'))
 );
 
 -- Game servers login routes clients to: one online and one review server per platform.

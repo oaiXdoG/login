@@ -2,8 +2,10 @@ package com.oaixdog.loginserver.service;
 
 import com.oaixdog.loginserver.config.ApplicationProperties;
 import com.oaixdog.loginserver.entity.GamePatch;
+import com.oaixdog.loginserver.entity.GamePatchGray;
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.LoginUser;
+import com.oaixdog.loginserver.mapper.GamePatchGrayMapper;
 import com.oaixdog.loginserver.mapper.GamePatchMapper;
 import com.oaixdog.loginserver.mapper.GameServerMapper;
 import com.oaixdog.loginserver.mapper.GameVersionMapper;
@@ -29,6 +31,7 @@ class FakeLogin {
     static final String TOKEN = "startup-token";
 
     final List<GamePatch> patches = new ArrayList<>();
+    final List<GamePatchGray> grays = new ArrayList<>();
     final List<GameServer> servers = new ArrayList<>();
     final Map<String, String> redis = new HashMap<>();
     /** The only row of login_user, null when empty. */
@@ -80,7 +83,7 @@ class FakeLogin {
                 case "deleteById" -> patches.removeIf(patch -> patch.getId().equals(args[0])) ? 1 : 0;
                 default -> throw new UnsupportedOperationException(method);
             }),
-            gameServerService, new TransactionTemplate(new PlatformTransactionManager() {
+            new TransactionTemplate(new PlatformTransactionManager() {
                 @Override
                 public TransactionStatus getTransaction(TransactionDefinition definition) {
                     return new SimpleTransactionStatus();
@@ -95,9 +98,20 @@ class FakeLogin {
                 }
             }));
 
+    final PatchGrayService patchGrayService = new PatchGrayService(mapper(GamePatchGrayMapper.class, (method, args) -> switch (method) {
+        case "selectList" -> grays;
+        case "insert" -> {
+            GamePatchGray gray = (GamePatchGray) args[0];
+            gray.setId(grays.size() + 1L);
+            grays.add(gray);
+            yield 1;
+        }
+        case "deleteById" -> grays.removeIf(gray -> gray.getId().equals(args[0])) ? 1 : 0;
+        default -> throw new UnsupportedOperationException(method);
+    }));
+
     private final LoginUserMapper loginUserMapper = mapper(LoginUserMapper.class, (method, args) -> switch (method) {
         case "selectOne" -> user;
-        case "exists" -> user != null && user.getServerId() != null;
         case "upsert", "upsertLocal" -> {
             userWrites++;
             if (user == null) {
@@ -140,7 +154,7 @@ class FakeLogin {
         public void set(String key, String value, Duration timeout) {
             redis.put(key, value);
         }
-    }, new GameUserService(loginUserMapper, gameServerService));
+    }, patchGrayService);
 
     void addServer(int serverId, String group) {
         GameServer server = new GameServer();
@@ -153,7 +167,8 @@ class FakeLogin {
         gameServerService.afterPropertiesSet();
     }
 
-    void bindUser(Integer serverId) {
+    /** The client belongs to user 1, whose server_id is this. */
+    void haveUser(Integer serverId) {
         user = new LoginUser();
         user.setId(1L);
         user.setAnchorOpenId("anchor");

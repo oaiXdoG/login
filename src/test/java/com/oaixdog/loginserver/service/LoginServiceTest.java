@@ -7,17 +7,20 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Version table: client 1.1.0, resource 1.1.0, review client 1.2.0. Server 1 is online, server 2 is review.
+ * Version table: client 1.1.0, resource 1.1.0, review client 1.2.0. Server 1 is online, 2 is review, 3 is another online one.
  * Every case asks both /api/version and /api/login, which must agree.
  */
 class LoginServiceTest {
 
     private static final int ONLINE = 1;
     private static final int REVIEW = 2;
+    private static final int OTHER = 3;
+    private static final String IP = "1.2.3.4";
 
     private final FakeLogin fake = new FakeLogin();
 
@@ -26,14 +29,15 @@ class LoginServiceTest {
         fake.versionService.saveGameVersion("douyin", "1.1.0", "1.1.0", "1.2.0");
         fake.addServer(ONLINE, GameServer.GROUP_ONLINE);
         fake.addServer(REVIEW, GameServer.GROUP_REVIEW);
+        fake.addServer(OTHER, GameServer.GROUP_ONLINE);
     }
 
     private VersionService.VersionCheckResult check(String clientVersion, String resourceVersion) {
-        return fake.loginService.checkVersion("douyin", "", FakeLogin.TOKEN, clientVersion, resourceVersion);
+        return fake.loginService.checkVersion("douyin", "", FakeLogin.TOKEN, clientVersion, resourceVersion, IP);
     }
 
     private void login(String clientVersion, String resourceVersion) {
-        fake.loginService.login("douyin", "", FakeLogin.TOKEN, clientVersion, resourceVersion, "127.0.0.1");
+        fake.loginService.login("douyin", "", FakeLogin.TOKEN, clientVersion, resourceVersion, IP);
     }
 
     /** No update, and login enters this server. */
@@ -95,37 +99,59 @@ class LoginServiceTest {
         assertEnters(ONLINE, "1.1.5", "1.0.0");
     }
 
-    @Test
-    void userBoundToReviewServer() {
-        fake.bindUser(REVIEW);
-        assertEnters(REVIEW, "1.1.0", "1.1.0");
-        assertEnters(REVIEW, "1.1.0", "1.0.0");
-        assertNeedsFullPackage("1.0.0", "1.0.0");
-        fake.addPatch("1.1.0", "1.1.1");
-        long id = fake.addPatch("1.1.0", "1.1.10");
-        fake.addPatch("1.1.0", "1.1.2");
-        fake.addPatch("1.3.0", "1.3.1");
-        assertNeedsPatch("1.1.10", "1.1.0", "1.1.0");
-        assertNeedsPatch("1.1.10", "1.1.0", "1.1.2");
-        assertEnters(REVIEW, "1.1.0", "1.1.10");
-        assertNeedsFullPackage("1.0.0", "1.0.0");
-        fake.versionService.publishPatch(id);
-        // 1.1.1 and 1.1.2 are still unpublished, but below the released version.
-        assertNeedsPatch("1.1.10", "1.1.0", "1.1.0");
-        assertEnters(REVIEW, "1.1.0", "1.1.10");
+    /** The three kinds of gray rows, each with a user it matches. */
+    private void forEachGrayRow(Runnable test) {
+        String[][] rows = {{"ip", IP}, {"user", "1"}, {"server", String.valueOf(OTHER)}};
+        for (String[] row : rows) {
+            fake.grays.clear();
+            fake.patches.clear();
+            fake.versionService.saveGameVersion("douyin", "1.1.0", "1.1.0", "1.2.0");
+            fake.haveUser("server".equals(row[0]) ? OTHER : null);
+            fake.patchGrayService.addGray(row[0], row[1], "");
+            test.run();
+        }
     }
 
     @Test
-    void userBoundToOnlineServerGetsNoUnpublishedPatch() {
-        fake.bindUser(ONLINE);
+    void grayUserGetsHighestGrayPatchAndStaysOnTheSameServer() {
+        forEachGrayRow(() -> {
+            int server = fake.user.getServerId() == null ? ONLINE : OTHER;
+            assertEnters(server, "1.1.0", "1.1.0");
+            assertEnters(server, "1.1.0", "1.0.0");
+            fake.addPatch("1.1.0", "1.1.1");
+            long id = fake.addPatch("1.1.0", "1.1.10");
+            fake.addPatch("1.1.0", "1.1.2");
+            fake.addPatch("1.3.0", "1.3.1");
+            assertNeedsPatch("1.1.10", "1.1.0", "1.1.0");
+            assertNeedsPatch("1.1.10", "1.1.0", "1.1.2");
+            assertEnters(server, "1.1.0", "1.1.10");
+            assertNeedsFullPackage("1.0.0", "1.0.0");
+            fake.versionService.publishPatch(id);
+            // 1.1.1 and 1.1.2 are still gray, but below the released version.
+            assertNeedsPatch("1.1.10", "1.1.0", "1.1.0");
+            assertEnters(server, "1.1.0", "1.1.10");
+        });
+    }
+
+    @Test
+    void othersGetNoGrayPatch() {
         long id = fake.addPatch("1.1.0", "1.1.1");
+        // Empty list: not even the user of the review server.
+        fake.haveUser(REVIEW);
+        assertEnters(REVIEW, "1.1.0", "1.1.0");
+        fake.patchGrayService.addGray("ip", "1.2.3.5", "");
+        fake.patchGrayService.addGray("user", "2", "");
+        fake.patchGrayService.addGray("server", String.valueOf(OTHER), "");
+        assertEnters(REVIEW, "1.1.0", "1.1.0");
+        fake.haveUser(null);
         assertEnters(ONLINE, "1.1.0", "1.1.0");
         fake.versionService.publishPatch(id);
         assertNeedsPatch("1.1.1", "1.1.0", "1.1.0");
+        assertEnters(ONLINE, "1.1.0", "1.1.1");
     }
 
     @Test
-    void reviewer() {
+    void reviewBuild() {
         assertEnters(REVIEW, "1.2.0", "1.0.0");
         fake.addPatch("1.2.0", "1.2.1");
         assertEnters(REVIEW, "1.2.0", "1.0.0");
@@ -133,40 +159,59 @@ class LoginServiceTest {
         fake.versionService.publishPatch(id);
         assertEnters(REVIEW, "1.2.0", "1.0.0");
         // Review build older than the released package.
-        fake.versionService.saveGameVersion("douyin", "1.3.0", "1.3.0", "1.2.0");
+        fake.versionService.saveGameVersion("douyin", "1.3.0", "1.2.0", "1.2.0");
         assertEnters(REVIEW, "1.2.0", "1.0.0");
     }
 
     @Test
-    void bindingGoesBeforeReviewVersion() {
-        fake.bindUser(ONLINE);
-        assertEnters(ONLINE, "1.2.0", "1.0.0");
-        fake.bindUser(REVIEW);
-        fake.addPatch("1.2.0", "1.2.1");
-        assertNeedsPatch("1.2.1", "1.2.0", "1.0.0");
-        fake.versionService.saveGameVersion("douyin", "1.3.0", "1.3.0", "1.2.0");
-        assertNeedsFullPackage("1.2.0", "1.2.1");
+    void grayReviewBuildGetsGrayPatchAndStaysOnReviewServer() {
+        forEachGrayRow(() -> {
+            assertEnters(REVIEW, "1.2.0", "1.0.0");
+            fake.addPatch("1.2.0", "1.2.1");
+            assertNeedsPatch("1.2.1", "1.2.0", "1.0.0");
+            assertEnters(REVIEW, "1.2.0", "1.2.1");
+            fake.versionService.saveGameVersion("douyin", "1.3.0", "1.2.0", "1.2.0");
+            assertNeedsPatch("1.2.1", "1.2.0", "1.0.0");
+        });
     }
 
     @Test
-    void missingBoundServerFailsLogin() {
-        fake.bindUser(9);
+    void serverChoice() {
+        // Review build, then the server set on the user, then online.
+        fake.haveUser(OTHER);
+        assertEnters(REVIEW, "1.2.0", "1.2.0");
+        assertEnters(OTHER, "1.1.0", "1.1.0");
+        fake.haveUser(null);
+        assertEnters(ONLINE, "1.1.0", "1.1.0");
+        assertNull(fake.user.getServerId());
+    }
+
+    @Test
+    void missingServerOfUserFailsLogin() {
+        fake.haveUser(9);
         var exception = assertThrows(BusinessException.class, () -> login("1.1.0", "1.1.0"));
         assertEquals(BusinessException.NO_AVAILABLE_SERVER, exception.getCode());
         assertEquals(0, fake.startedTasks);
         assertTrue(fake.redis.isEmpty());
+        assertEnters(REVIEW, "1.2.0", "1.2.0");
     }
 
     @Test
     void versionCheckAsksDouyinOnlyWhenItMatters() {
+        fake.haveUser(OTHER);
+        fake.patchGrayService.addGray("server", String.valueOf(OTHER), "");
         check("1.1.0", "1.1.0");
-        fake.bindUser(REVIEW);
-        check("1.1.0", "1.1.0");
-        fake.bindUser(null);
         fake.addPatch("1.1.0", "1.1.1");
+        check("1.0.0", "1.0.0");
+        fake.patchGrayService.addGray("ip", IP, "");
+        assertTrue(check("1.1.0", "1.1.0").needResourceUpdate());
+        fake.grays.removeFirst();
+        check("1.1.0", "1.1.0");
+        fake.grays.clear();
+        fake.patchGrayService.addGray("ip", "1.2.3.5", "");
         check("1.1.0", "1.1.0");
         assertEquals(0, fake.roomInfoCalls);
-        fake.bindUser(REVIEW);
+        fake.patchGrayService.addGray("user", "1", "");
         check("1.1.0", "1.1.0");
         check("1.1.0", "1.1.1");
         login("1.1.0", "1.1.1");
@@ -178,7 +223,8 @@ class LoginServiceTest {
 
     @Test
     void douyinFailureDoesNotBlockVersionCheck() {
-        fake.bindUser(REVIEW);
+        fake.haveUser(null);
+        fake.patchGrayService.addGray("user", "1", "");
         fake.addPatch("1.1.0", "1.1.1");
         fake.douyinDown = true;
         var result = check("1.1.0", "1.1.0");
@@ -189,11 +235,13 @@ class LoginServiceTest {
 
     @Test
     void localAccount() {
-        fake.bindUser(REVIEW);
+        fake.haveUser(OTHER);
+        fake.patchGrayService.addGray("user", "1", "");
         fake.addPatch("1.1.0", "1.1.1");
-        assertTrue(fake.loginService.checkVersion("", "tester", "", "1.1.0", "1.1.0").needResourceUpdate());
+        assertTrue(fake.loginService.checkVersion("", "tester", "", "1.1.0", "1.1.0", "").needResourceUpdate());
+        assertFalse(fake.loginService.checkVersion("", "", "", "1.1.0", "1.1.0", "").needResourceUpdate());
         assertThrows(BusinessException.class, () -> fake.loginService.login("", "tester", "", "1.1.0", "1.1.0", ""));
-        assertEquals("review", fake.loginService.login("", "tester", "", "1.1.0", "1.1.1", "").host());
+        assertEquals("online", fake.loginService.login("", "tester", "", "1.1.0", "1.1.1", "").host());
         assertEquals(0, fake.roomInfoCalls);
     }
 }

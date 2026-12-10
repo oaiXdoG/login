@@ -2,6 +2,7 @@ package com.oaixdog.loginserver.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.config.ApplicationProperties;
+import com.oaixdog.loginserver.entity.GamePatchGray;
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.exception.BusinessException;
@@ -40,7 +41,7 @@ public class LoginService {
     private final EventReportService eventReportService;
     private final GameServerService gameServerService;
     private final RedisService redisService;
-    private final GameUserService gameUserService;
+    private final PatchGrayService patchGrayService;
 
     public LoginResult login(String platform, String account, String token, String clientVersion, String resourceVersion, String loginIp) {
         boolean local = StringUtils.isNotBlank(account);
@@ -64,9 +65,10 @@ public class LoginService {
             }
         }
 
-        // The version rule depends on the user, so find the user first. Nothing is written and no push task is started before the version is accepted.
+        // The gray list depends on the user, so find the user first. Nothing is written and no push task is started before the version is accepted.
         LoginUser existing = local ? findLocalUser(account) : findDouyinUser(liveRoomInfo);
-        VersionService.VersionCheckResult versionResult = versionService.checkVersion(platform, clientVersion, resourceVersion, existing);
+        VersionService.VersionCheckResult versionResult = versionService.checkVersion(platform, clientVersion, resourceVersion,
+                patchGrayService.matches(patchGrayService.listGrays(), loginIp, existing));
         if (versionResult.needClientUpdate()) {
             throw new BusinessException("client version is too old, update to " + versionResult.serverClientVersion());
         }
@@ -74,12 +76,12 @@ public class LoginService {
             throw new BusinessException("client resource version is too old, update to " + versionResult.serverResourceVersion());
         }
 
-        // A bound user always goes to that server, even if it is gone (then login fails). Others: review build to review servers, everyone else to online servers.
+        // Review build to the review servers, then the server set on the user even if it is gone (then login fails), everyone else to the online servers. The gray list plays no part.
         GameServer gameServer;
-        if (existing != null && existing.getServerId() != null) {
+        if (!versionResult.review() && existing != null && existing.getServerId() != null) {
             gameServer = gameServerService.getGameServer(existing.getServerId());
             if (gameServer == null) {
-                log.warn("bound game server not found, userId={}, serverId={}", existing.getId(), existing.getServerId());
+                log.warn("game server of the user not found, userId={}, serverId={}", existing.getId(), existing.getServerId());
             }
         } else {
             String serverGroup = versionResult.review() ? GameServer.GROUP_REVIEW : GameServer.GROUP_ONLINE;
@@ -135,17 +137,19 @@ public class LoginService {
      * Version check when the game opens. Finds out who the client is only when that can change the answer, to spare Douyin calls.
      * Any failure to do so means an ordinary user: it must never keep an anchor out. Writes no user and starts no push task.
      */
-    public VersionService.VersionCheckResult checkVersion(String platform, String account, String token, String clientVersion, String resourceVersion) {
-        VersionService.VersionCheckResult result = versionService.checkVersion(platform, clientVersion, resourceVersion, null);
-        if (StringUtils.isBlank(account) && StringUtils.isBlank(token)) {
-            return result;
-        }
+    public VersionService.VersionCheckResult checkVersion(String platform, String account, String token, String clientVersion, String resourceVersion, String ip) {
+        VersionService.VersionCheckResult result = versionService.checkVersion(platform, clientVersion, resourceVersion, false);
         try {
-            if (!versionService.dependsOnUser(platform, clientVersion) || !gameUserService.hasBoundUser()) {
+            // A full package comes first whoever it is.
+            if (result.needClientUpdate() || !versionService.hasGrayPatch(platform, clientVersion)) {
                 return result;
             }
-            LoginUser user = findVersionUser(platform, account, token);
-            return user == null ? result : versionService.checkVersion(platform, clientVersion, resourceVersion, user);
+            List<GamePatchGray> grays = patchGrayService.listGrays();
+            boolean gray = patchGrayService.matches(grays, ip, null);
+            if (!gray && grays.stream().anyMatch(item -> !GamePatchGray.TYPE_IP.equals(item.getType()))) {
+                gray = patchGrayService.matches(grays, ip, findVersionUser(platform, account, token));
+            }
+            return gray ? versionService.checkVersion(platform, clientVersion, resourceVersion, true) : result;
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             return result;
@@ -159,7 +163,7 @@ public class LoginService {
         if (StringUtils.isNotBlank(account)) {
             return findLocalUser(account);
         }
-        if (GamePlatform.of(VersionService.normalizePlatform(platform)) != GamePlatform.DOUYIN) {
+        if (StringUtils.isBlank(token) || GamePlatform.of(VersionService.normalizePlatform(platform)) != GamePlatform.DOUYIN) {
             return null;
         }
         // The client gives up after 10 seconds, so do not wait for a slow Douyin. A late answer is still cached for the login.
