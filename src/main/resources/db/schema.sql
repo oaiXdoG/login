@@ -14,12 +14,16 @@ CREATE TABLE login_user (
 );
 
 -- One row per platform (login request field platform, lower case, e.g. douyin).
+-- patch_*: cumulative resource patch (.pck) that brings client_version up to resource_version. Empty / 0 means no patch.
 -- review_client_version: a client whose version equals it goes to the review servers of that platform. NULL means no review build.
 CREATE TABLE game_version (
     id SERIAL PRIMARY KEY,
     platform VARCHAR(32) NOT NULL,
     client_version VARCHAR(64) NOT NULL,
     resource_version VARCHAR(64) NOT NULL,
+    patch_url VARCHAR(512) NOT NULL DEFAULT '',
+    patch_sha256 VARCHAR(64) NOT NULL DEFAULT '',
+    patch_size BIGINT NOT NULL DEFAULT 0,
     review_client_version VARCHAR(64),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,

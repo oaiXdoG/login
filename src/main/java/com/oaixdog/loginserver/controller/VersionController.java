@@ -30,7 +30,8 @@ public class VersionController {
                 throw new BusinessException("version request is required");
             }
             VersionService.VersionCheckResult result = versionService.checkVersion(request.getPlatform(), request.getClientVersion(), request.getResourceVersion());
-            VersionResponse data = VersionResponse.valueOf(result.serverClientVersion(), result.serverResourceVersion(), result.needClientUpdate(), result.needResourceUpdate());
+            VersionResponse data = VersionResponse.valueOf(result.serverClientVersion(), result.serverResourceVersion(), result.needClientUpdate(), result.needResourceUpdate(),
+                    result.patchUrl(), result.patchSha256(), result.patchSize());
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             NetContext.getRouter().send(session, ApiResponse.success(data), attachment);
         } catch (BusinessException exception) {

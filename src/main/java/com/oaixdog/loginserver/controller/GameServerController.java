@@ -102,9 +102,10 @@ public class GameServerController {
             return;
         }
         try {
-            versionService.saveGameVersion(version.getPlatform(), version.getClientVersion(), version.getResourceVersion(), version.getReviewClientVersion());
-            log.info("game version saved, platform={}, clientVersion={}, resourceVersion={}, reviewClientVersion={}",
-                    version.getPlatform(), version.getClientVersion(), version.getResourceVersion(), version.getReviewClientVersion());
+            versionService.saveGameVersion(version.getPlatform(), version.getClientVersion(), version.getResourceVersion(), version.getReviewClientVersion(),
+                    version.getPatchUrl(), version.getPatchSha256(), version.getPatchSize());
+            log.info("game version saved, platform={}, clientVersion={}, resourceVersion={}, reviewClientVersion={}, patchUrl={}",
+                    version.getPlatform(), version.getClientVersion(), version.getResourceVersion(), version.getReviewClientVersion(), version.getPatchUrl());
             reply(session, Message.valueSuccess(""), attachment);
         } catch (IllegalArgumentException exception) {
             reply(session, Message.valueError(exception.getMessage()), attachment);
@@ -156,6 +157,9 @@ public class GameServerController {
         info.setClientVersion(gameVersion.getClientVersion());
         info.setResourceVersion(gameVersion.getResourceVersion());
         info.setReviewClientVersion(gameVersion.getReviewClientVersion() == null ? "" : gameVersion.getReviewClientVersion());
+        info.setPatchUrl(gameVersion.getPatchUrl() == null ? "" : gameVersion.getPatchUrl());
+        info.setPatchSha256(gameVersion.getPatchSha256() == null ? "" : gameVersion.getPatchSha256());
+        info.setPatchSize(gameVersion.getPatchSize());
         return info;
     }
 

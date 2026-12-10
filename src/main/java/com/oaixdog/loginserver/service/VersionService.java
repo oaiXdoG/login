@@ -30,6 +30,8 @@ public class VersionService implements InitializingBean {
 
     private static final Logger log = LoggerFactory.getLogger(VersionService.class);
     private static final Pattern VERSION_PATTERN = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+");
+    private static final Pattern SHA256_PATTERN = Pattern.compile("[0-9a-f]{64}");
+    private static final int PATCH_URL_MAX_LENGTH = 512;
 
     private final GameVersionMapper gameVersionMapper;
 
@@ -86,9 +88,11 @@ public class VersionService implements InitializingBean {
     }
 
     /**
-     * Insert or replace the version row of a platform. Blank reviewClientVersion clears it (NULL).
+     * Insert or replace the version row of a platform. Blank reviewClientVersion clears it (NULL). Blank patchUrl means no patch.
+     * Changing clientVersion (a new full package) drops the previous patch.
      */
-    public void saveGameVersion(String platform, String clientVersion, String resourceVersion, String reviewClientVersion) {
+    public void saveGameVersion(String platform, String clientVersion, String resourceVersion, String reviewClientVersion,
+                                String patchUrl, String patchSha256, long patchSize) {
         if (StringUtils.isBlank(platform)) {
             throw new IllegalArgumentException("platform is required");
         }
@@ -106,14 +110,41 @@ public class VersionService implements InitializingBean {
         if (review != null && !VERSION_PATTERN.matcher(review).matches()) {
             throw new IllegalArgumentException("review client version format is invalid");
         }
+        patchUrl = patchUrl == null ? "" : patchUrl.trim();
+        patchSha256 = patchSha256 == null ? "" : patchSha256.trim();
+        if (patchUrl.isEmpty()) {
+            if (!patchSha256.isEmpty() || patchSize != 0) {
+                throw new IllegalArgumentException("patch url is required");
+            }
+        } else if (patchUrl.length() > PATCH_URL_MAX_LENGTH || !patchUrl.startsWith("https://") && !patchUrl.startsWith("http://")) {
+            throw new IllegalArgumentException("patch url is invalid");
+        } else if (!SHA256_PATTERN.matcher(patchSha256).matches()) {
+            throw new IllegalArgumentException("patch sha256 must be 64 lower case hex characters");
+        } else if (patchSize <= 0) {
+            throw new IllegalArgumentException("patch size is invalid");
+        }
         synchronized (gameVersionCache) {
             GameVersion previous = getGameVersion(platform);
+            if (previous != null) {
+                if (compareVersions(clientVersion.trim(), previous.getClientVersion().trim()) == 0) {
+                    checkPatchChange(previous, resourceVersion.trim(), patchSha256);
+                } else if (patchSha256.isEmpty() || patchSha256.equals(previous.getPatchSha256())) {
+                    patchUrl = "";
+                    patchSha256 = "";
+                    patchSize = 0;
+                } else {
+                    throw new IllegalArgumentException("a new client version cannot be saved together with a patch");
+                }
+            }
             OffsetDateTime now = OffsetDateTime.now();
             GameVersion gameVersion = new GameVersion();
             gameVersion.setId(previous == null ? null : previous.getId());
             gameVersion.setPlatform(platform);
             gameVersion.setClientVersion(clientVersion.trim());
             gameVersion.setResourceVersion(resourceVersion.trim());
+            gameVersion.setPatchUrl(patchUrl);
+            gameVersion.setPatchSha256(patchSha256);
+            gameVersion.setPatchSize(patchSize);
             gameVersion.setReviewClientVersion(review);
             gameVersion.setCreatedAt(previous == null ? now : previous.getCreatedAt());
             gameVersion.setUpdatedAt(now);
@@ -138,8 +169,31 @@ public class VersionService implements InitializingBean {
     }
 
     /**
-     * A client whose version equals the platform's review_client_version is a review build: it skips the update check and goes to review servers.
-     * Any other client must not be older than client_version / resource_version.
+     * Same client version: a patch carries its resource version inside, so a new patch needs another resource version and the same patch keeps it.
+     * Without this a client would download a patch that never brings it to resource_version. No patch: the resource version cannot be raised,
+     * and withdrawing the current patch must lower it.
+     */
+    private void checkPatchChange(GameVersion previous, String resourceVersion, String patchSha256) {
+        int change = compareVersions(resourceVersion, previous.getResourceVersion().trim());
+        if (patchSha256.isEmpty()) {
+            if (change > 0) {
+                throw new IllegalArgumentException("a higher resource version requires a patch");
+            }
+            if (change == 0 && previous.hasPatch()) {
+                throw new IllegalArgumentException("removing the patch requires a lower resource version");
+            }
+        } else if (patchSha256.equals(previous.getPatchSha256())) {
+            if (change != 0) {
+                throw new IllegalArgumentException("changing the resource version requires a new patch");
+            }
+        } else if (change == 0) {
+            throw new IllegalArgumentException("a new patch requires a new resource version");
+        }
+    }
+
+    /**
+     * A client whose version equals the platform's review_client_version is a review build: it needs no update and goes to review servers.
+     * An older client needs a full package. A client on exactly client_version with an older resource version needs the patch, if there is one.
      */
     public VersionCheckResult checkVersion(String platform, String clientVersion, String resourceVersion) {
         if (StringUtils.isBlank(clientVersion)) {
@@ -180,11 +234,17 @@ public class VersionService implements InitializingBean {
         serverResourceVersion = serverResourceVersion.trim();
         String reviewClientVersion = gameVersion.getReviewClientVersion();
         if (StringUtils.isNotBlank(reviewClientVersion) && compareVersions(clientVersion, reviewClientVersion.trim()) == 0) {
-            return new VersionCheckResult(platform, serverClientVersion, serverResourceVersion, false, false, true);
+            return new VersionCheckResult(platform, serverClientVersion, serverResourceVersion, false, false, "", "", 0, true);
         }
         boolean needClientUpdate = compareVersions(clientVersion, serverClientVersion) < 0;
-        boolean needResourceUpdate = compareVersions(resourceVersion, serverResourceVersion) < 0;
-        return new VersionCheckResult(platform, serverClientVersion, serverResourceVersion, needClientUpdate, needResourceUpdate, false);
+        boolean needResourceUpdate = gameVersion.hasPatch()
+                && compareVersions(clientVersion, serverClientVersion) == 0
+                && compareVersions(resourceVersion, serverResourceVersion) < 0;
+        if (!needResourceUpdate) {
+            return new VersionCheckResult(platform, serverClientVersion, serverResourceVersion, needClientUpdate, false, "", "", 0, false);
+        }
+        return new VersionCheckResult(platform, serverClientVersion, serverResourceVersion, false, true,
+                gameVersion.getPatchUrl(), gameVersion.getPatchSha256(), gameVersion.getPatchSize(), false);
     }
 
     private int compareVersions(String clientVersion, String serverVersion) {
@@ -208,5 +268,6 @@ public class VersionService implements InitializingBean {
      * @param review the client is the platform's review build
      */
     public record VersionCheckResult(String platform, String serverClientVersion, String serverResourceVersion,
-                                     boolean needClientUpdate, boolean needResourceUpdate, boolean review) {}
+                                     boolean needClientUpdate, boolean needResourceUpdate,
+                                     String patchUrl, String patchSha256, long patchSize, boolean review) {}
 }
