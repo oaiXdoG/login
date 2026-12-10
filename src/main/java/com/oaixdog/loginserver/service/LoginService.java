@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.List;
 
 @Slf4j
@@ -24,6 +25,9 @@ public class LoginService {
     private static final String LOCAL_PLATFORM = "local";
     private static final List<String> LIVE_DATA_MESSAGE_TYPES = List.of("live_comment", "live_gift", "live_like", "live_fansclub");
 
+    // room id -> server_id of the game server this login chose. The callback server reads the same key (ForwardService.ROOM_SERVER_KEY) to send Douyin callbacks to that server; change both together.
+    private static final String ROOM_SERVER_KEY = "room:server:";
+
     private final ApplicationProperties properties;
     private final DouyinOpenApiService douyinOpenApiService;
     private final LoginUserMapper loginUserMapper;
@@ -31,6 +35,7 @@ public class LoginService {
     private final VersionService versionService;
     private final EventReportService eventReportService;
     private final GameServerService gameServerService;
+    private final RedisService redisService;
 
     public LoginResult login(String platform, String account, String token, String clientVersion, String resourceVersion, String loginIp) {
         // Review build (version == review_client_version) goes to review servers; everyone else passes the version check and goes to online servers.
@@ -86,6 +91,11 @@ public class LoginService {
         LoginTicketData ticketData = LoginTicketData.valueOf(user.getId(), user.getAnchorOpenId(), roomId, expireAt);
         String loginJson = JsonUtils.object2String(ticketData);
         String loginTicket = loginTicketService.encrypt(loginJson);
+
+        // A failed write fails the login: without it every callback of this room would be lost.
+        if (StringUtils.isNotBlank(roomId)) {
+            redisService.set(ROOM_SERVER_KEY + roomId, String.valueOf(gameServer.getServerId()), Duration.ofSeconds(properties.getTicketExpireSeconds()));
+        }
 
         // userId is the login-server account id (login_user.id). Game-server events join on userId.
         eventReportService.report("login",
