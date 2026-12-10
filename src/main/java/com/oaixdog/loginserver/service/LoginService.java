@@ -38,10 +38,14 @@ public class LoginService {
     private final RedisService redisService;
 
     public LoginResult login(String platform, String account, String token, String clientVersion, String resourceVersion, String loginIp) {
-        // Review build (version == review_client_version) goes to review servers, everyone else to online servers.
-        // An old client or resource version is not rejected here: the client checks versions only when the game opens (/api/version),
-        // and an anchor reconnecting in the middle of a match must be able to log in again.
+        // Review build (version == review_client_version) goes to review servers; everyone else passes the version check and goes to online servers.
         VersionService.VersionCheckResult versionResult = versionService.checkVersion(platform, clientVersion, resourceVersion);
+        if (versionResult.needClientUpdate()) {
+            throw new BusinessException("client version is too old, update to " + versionResult.serverClientVersion());
+        }
+        if (versionResult.needResourceUpdate()) {
+            throw new BusinessException("client resource version is too old, update to " + versionResult.serverResourceVersion());
+        }
 
         String serverGroup = versionResult.review() ? GameServer.GROUP_REVIEW : GameServer.GROUP_ONLINE;
         GameServer gameServer = gameServerService.findServer(versionResult.platform(), serverGroup);
