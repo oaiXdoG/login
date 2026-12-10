@@ -22,6 +22,8 @@ public class LoginUser {
     private String nickname;
     private String avatarUrl;
     private String loginIp;
+    // The server this user always logs in to; null: routed by client version.
+    private Integer serverId;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
 }

@@ -4,6 +4,7 @@ import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.protocol.ApiResponse;
 import com.oaixdog.loginserver.protocol.VersionRequest;
 import com.oaixdog.loginserver.protocol.VersionResponse;
+import com.oaixdog.loginserver.service.LoginService;
 import com.oaixdog.loginserver.service.VersionService;
 import com.zfoo.net.NetContext;
 import com.zfoo.net.anno.PacketReceiver;
@@ -21,7 +22,7 @@ public class VersionController {
 
     private static final Logger log = LoggerFactory.getLogger(VersionController.class);
 
-    private final VersionService versionService;
+    private final LoginService loginService;
 
     @PacketReceiver
     public void atVersionRequest(Session session, VersionRequest request, HttpAttachment attachment) {
@@ -29,7 +30,8 @@ public class VersionController {
             if (request == null) {
                 throw new BusinessException("version request is required");
             }
-            VersionService.VersionCheckResult result = versionService.checkVersion(request.getPlatform(), request.getClientVersion(), request.getResourceVersion());
+            VersionService.VersionCheckResult result = loginService.checkVersion(request.getPlatform(), request.getAccount(), request.getToken(),
+                    request.getClientVersion(), request.getResourceVersion());
             VersionResponse data = VersionResponse.valueOf(result.serverClientVersion(), result.serverResourceVersion(), result.needClientUpdate(), result.needResourceUpdate(),
                     result.patchUrl(), result.patchSha256(), result.patchSize());
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);

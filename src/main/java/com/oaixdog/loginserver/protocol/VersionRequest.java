@@ -13,5 +13,8 @@ public class VersionRequest {
     private String platform;
     private String clientVersion;
     private String resourceVersion;
+    // Optional, same meaning as in LoginRequest. Only used to find out whether the user is bound to a review server.
+    private String account;
+    private String token;
 
 }

@@ -1,8 +1,12 @@
 package com.oaixdog.loginserver.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.oaixdog.loginserver.entity.GamePatch;
+import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.GameVersion;
+import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.exception.BusinessException;
+import com.oaixdog.loginserver.mapper.GamePatchMapper;
 import com.oaixdog.loginserver.mapper.GameVersionMapper;
 import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.zfoo.protocol.util.StringUtils;
@@ -11,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigInteger;
 import java.time.OffsetDateTime;
@@ -34,8 +39,12 @@ public class VersionService implements InitializingBean {
     private static final int PATCH_URL_MAX_LENGTH = 512;
 
     private final GameVersionMapper gameVersionMapper;
+    private final GamePatchMapper gamePatchMapper;
+    private final GameServerService gameServerService;
+    private final TransactionTemplate transactionTemplate;
 
     // In-memory copy of game_version, keyed by platform. Read memory first, write memory before DB.
+    // Every write of game_version and game_patch holds its monitor.
     private final Map<String, GameVersion> gameVersionCache = new ConcurrentHashMap<>();
 
     /**
@@ -88,11 +97,10 @@ public class VersionService implements InitializingBean {
     }
 
     /**
-     * Insert or replace the version row of a platform. Blank reviewClientVersion clears it (NULL). Blank patchUrl means no patch.
-     * Changing clientVersion (a new full package) drops the previous patch.
+     * Insert or replace the version row of a platform. Blank reviewClientVersion clears it (NULL).
+     * For the same client version, the resource version can only be raised to a published patch; otherwise clients would be told to update with nothing to download.
      */
-    public void saveGameVersion(String platform, String clientVersion, String resourceVersion, String reviewClientVersion,
-                                String patchUrl, String patchSha256, long patchSize) {
+    public void saveGameVersion(String platform, String clientVersion, String resourceVersion, String reviewClientVersion) {
         if (StringUtils.isBlank(platform)) {
             throw new IllegalArgumentException("platform is required");
         }
@@ -110,31 +118,12 @@ public class VersionService implements InitializingBean {
         if (review != null && !VERSION_PATTERN.matcher(review).matches()) {
             throw new IllegalArgumentException("review client version format is invalid");
         }
-        patchUrl = patchUrl == null ? "" : patchUrl.trim();
-        patchSha256 = patchSha256 == null ? "" : patchSha256.trim();
-        if (patchUrl.isEmpty()) {
-            if (!patchSha256.isEmpty() || patchSize != 0) {
-                throw new IllegalArgumentException("patch url is required");
-            }
-        } else if (patchUrl.length() > PATCH_URL_MAX_LENGTH || !patchUrl.startsWith("https://") && !patchUrl.startsWith("http://")) {
-            throw new IllegalArgumentException("patch url is invalid");
-        } else if (!SHA256_PATTERN.matcher(patchSha256).matches()) {
-            throw new IllegalArgumentException("patch sha256 must be 64 lower case hex characters");
-        } else if (patchSize <= 0) {
-            throw new IllegalArgumentException("patch size is invalid");
-        }
         synchronized (gameVersionCache) {
             GameVersion previous = getGameVersion(platform);
-            if (previous != null) {
-                if (compareVersions(clientVersion.trim(), previous.getClientVersion().trim()) == 0) {
-                    checkPatchChange(previous, resourceVersion.trim(), patchSha256);
-                } else if (patchSha256.isEmpty() || patchSha256.equals(previous.getPatchSha256())) {
-                    patchUrl = "";
-                    patchSha256 = "";
-                    patchSize = 0;
-                } else {
-                    throw new IllegalArgumentException("a new client version cannot be saved together with a patch");
-                }
+            if (previous != null && compareVersions(clientVersion.trim(), previous.getClientVersion().trim()) == 0
+                    && compareVersions(resourceVersion.trim(), previous.getResourceVersion().trim()) > 0
+                    && findPublishedPatch(listPatches(platform, previous.getClientVersion()), resourceVersion.trim()) == null) {
+                throw new IllegalArgumentException("resource version " + resourceVersion.trim() + " has no published patch, publish a patch to raise it");
             }
             OffsetDateTime now = OffsetDateTime.now();
             GameVersion gameVersion = new GameVersion();
@@ -142,9 +131,6 @@ public class VersionService implements InitializingBean {
             gameVersion.setPlatform(platform);
             gameVersion.setClientVersion(clientVersion.trim());
             gameVersion.setResourceVersion(resourceVersion.trim());
-            gameVersion.setPatchUrl(patchUrl);
-            gameVersion.setPatchSha256(patchSha256);
-            gameVersion.setPatchSize(patchSize);
             gameVersion.setReviewClientVersion(review);
             gameVersion.setCreatedAt(previous == null ? now : previous.getCreatedAt());
             gameVersion.setUpdatedAt(now);
@@ -169,33 +155,17 @@ public class VersionService implements InitializingBean {
     }
 
     /**
-     * Same client version: a patch carries its resource version inside, so a new patch needs another resource version and the same patch keeps it.
-     * Without this a client would download a patch that never brings it to resource_version. No patch: the resource version cannot be raised,
-     * and withdrawing the current patch must lower it.
+     * The only version rule, used by /api/version and /api/login.
+     * <ul>
+     * <li>Not bound to a server and the version equals review_client_version: a review build, no update, review servers.</li>
+     * <li>Older than client_version: needs a full package.</li>
+     * <li>Otherwise the resource version must reach serverResourceVersion: resource_version of game_version, or for a user bound to a review server
+     * the highest unpublished patch of this client version when it is higher. Without a patch row for it there is nothing to install, so no update.</li>
+     * </ul>
+     *
+     * @param user the user of this client, null when unknown or new
      */
-    private void checkPatchChange(GameVersion previous, String resourceVersion, String patchSha256) {
-        int change = compareVersions(resourceVersion, previous.getResourceVersion().trim());
-        if (patchSha256.isEmpty()) {
-            if (change > 0) {
-                throw new IllegalArgumentException("a higher resource version requires a patch");
-            }
-            if (change == 0 && previous.hasPatch()) {
-                throw new IllegalArgumentException("removing the patch requires a lower resource version");
-            }
-        } else if (patchSha256.equals(previous.getPatchSha256())) {
-            if (change != 0) {
-                throw new IllegalArgumentException("changing the resource version requires a new patch");
-            }
-        } else if (change == 0) {
-            throw new IllegalArgumentException("a new patch requires a new resource version");
-        }
-    }
-
-    /**
-     * A client whose version equals the platform's review_client_version is a review build: it needs no update and goes to review servers.
-     * An older client needs a full package. A client on exactly client_version with an older resource version needs the patch, if there is one.
-     */
-    public VersionCheckResult checkVersion(String platform, String clientVersion, String resourceVersion) {
+    public VersionCheckResult checkVersion(String platform, String clientVersion, String resourceVersion, LoginUser user) {
         if (StringUtils.isBlank(clientVersion)) {
             throw new BusinessException("client version is required");
         }
@@ -232,19 +202,176 @@ public class VersionService implements InitializingBean {
         resourceVersion = resourceVersion.trim();
         serverClientVersion = serverClientVersion.trim();
         serverResourceVersion = serverResourceVersion.trim();
-        String reviewClientVersion = gameVersion.getReviewClientVersion();
-        if (StringUtils.isNotBlank(reviewClientVersion) && compareVersions(clientVersion, reviewClientVersion.trim()) == 0) {
+
+        Integer boundServerId = user == null ? null : user.getServerId();
+        if (boundServerId == null && isReviewBuild(gameVersion, clientVersion)) {
             return new VersionCheckResult(platform, serverClientVersion, serverResourceVersion, false, false, "", "", 0, true);
         }
-        boolean needClientUpdate = compareVersions(clientVersion, serverClientVersion) < 0;
-        boolean needResourceUpdate = gameVersion.hasPatch()
-                && compareVersions(clientVersion, serverClientVersion) == 0
-                && compareVersions(resourceVersion, serverResourceVersion) < 0;
-        if (!needResourceUpdate) {
-            return new VersionCheckResult(platform, serverClientVersion, serverResourceVersion, needClientUpdate, false, "", "", 0, false);
+        List<GamePatch> patches = listPatches(platform, clientVersion);
+        GamePatch patch = findPublishedPatch(patches, serverResourceVersion);
+        if (boundServerId != null) {
+            GameServer boundServer = gameServerService.getGameServer(boundServerId);
+            GamePatch unpublished = findUnpublishedPatch(patches, serverResourceVersion);
+            if (unpublished != null && boundServer != null && GameServer.GROUP_REVIEW.equals(boundServer.getServerGroup())) {
+                patch = unpublished;
+                serverResourceVersion = unpublished.getResourceVersion();
+            }
+        }
+        if (compareVersions(clientVersion, serverClientVersion) < 0) {
+            return new VersionCheckResult(platform, serverClientVersion, serverResourceVersion, true, false, "", "", 0, false);
+        }
+        if (patch == null || compareVersions(resourceVersion, serverResourceVersion) >= 0) {
+            return new VersionCheckResult(platform, serverClientVersion, serverResourceVersion, false, false, "", "", 0, false);
         }
         return new VersionCheckResult(platform, serverClientVersion, serverResourceVersion, false, true,
-                gameVersion.getPatchUrl(), gameVersion.getPatchSha256(), gameVersion.getPatchSize(), false);
+                patch.getUrl(), patch.getSha256(), patch.getSize(), false);
+    }
+
+    /**
+     * Whether checkVersion can answer differently for a bound user, so it is worth finding out who the client is.
+     * That is the case with an unpublished patch, and for a review build that only stays exempt from an update while the user is not bound.
+     */
+    public boolean dependsOnUser(String platform, String clientVersion) {
+        GameVersion gameVersion = getGameVersion(normalizePlatform(platform));
+        String version = clientVersion.trim();
+        List<GamePatch> patches = listPatches(gameVersion.getPlatform(), version);
+        if (findUnpublishedPatch(patches, gameVersion.getResourceVersion().trim()) != null) {
+            return true;
+        }
+        return isReviewBuild(gameVersion, version)
+                && (compareVersions(version, gameVersion.getClientVersion().trim()) < 0
+                || findPublishedPatch(patches, gameVersion.getResourceVersion().trim()) != null);
+    }
+
+    private boolean isReviewBuild(GameVersion gameVersion, String clientVersion) {
+        String reviewClientVersion = gameVersion.getReviewClientVersion();
+        return StringUtils.isNotBlank(reviewClientVersion) && compareVersions(clientVersion, reviewClientVersion.trim()) == 0;
+    }
+
+    /**
+     * All patches, newest first.
+     */
+    public List<GamePatch> listPatches() {
+        List<GamePatch> patches = new ArrayList<>(gamePatchMapper.selectList(null));
+        patches.sort(Comparator.comparing(GamePatch::getId).reversed());
+        return patches;
+    }
+
+    // Versions are compared as numbers (1.0.1 equals 1.0.01), so filter here. The table only has a handful of rows.
+    private List<GamePatch> listPatches(String platform, String clientVersion) {
+        return listPatches().stream()
+                .filter(patch -> platform.equals(patch.getPlatform()) && compareVersions(patch.getClientVersion(), clientVersion) == 0)
+                .toList();
+    }
+
+    private GamePatch findPublishedPatch(List<GamePatch> patches, String resourceVersion) {
+        return patches.stream()
+                .filter(patch -> patch.isPublished() && compareVersions(patch.getResourceVersion(), resourceVersion) == 0)
+                .findFirst().orElse(null);
+    }
+
+    /** The highest unpublished patch above resourceVersion, or null. */
+    private GamePatch findUnpublishedPatch(List<GamePatch> patches, String resourceVersion) {
+        return patches.stream()
+                .filter(patch -> !patch.isPublished() && compareVersions(patch.getResourceVersion(), resourceVersion) > 0)
+                .max((left, right) -> compareVersions(left.getResourceVersion(), right.getResourceVersion()))
+                .orElse(null);
+    }
+
+    /**
+     * Add an unpublished patch (from admin).
+     */
+    public void addPatch(String platform, String clientVersion, String resourceVersion, String url, String sha256, long size) {
+        platform = normalizePlatform(platform);
+        if (GamePlatform.of(platform) == null) {
+            throw new IllegalArgumentException("unsupported platform " + platform);
+        }
+        if (StringUtils.isBlank(clientVersion) || !VERSION_PATTERN.matcher(clientVersion).matches()) {
+            throw new IllegalArgumentException("client version format is invalid");
+        }
+        if (StringUtils.isBlank(resourceVersion) || !VERSION_PATTERN.matcher(resourceVersion).matches()) {
+            throw new IllegalArgumentException("client resource version format is invalid");
+        }
+        if (url == null || url.length() > PATCH_URL_MAX_LENGTH || !url.startsWith("https://") && !url.startsWith("http://")) {
+            throw new IllegalArgumentException("patch url is invalid");
+        }
+        if (sha256 == null || !SHA256_PATTERN.matcher(sha256).matches()) {
+            throw new IllegalArgumentException("patch sha256 must be 64 lower case hex characters");
+        }
+        if (size <= 0) {
+            throw new IllegalArgumentException("patch size is invalid");
+        }
+        synchronized (gameVersionCache) {
+            for (GamePatch patch : listPatches(platform, clientVersion)) {
+                if (compareVersions(patch.getResourceVersion(), resourceVersion) == 0) {
+                    throw new IllegalArgumentException("patch " + resourceVersion + " of client " + clientVersion + " already exists");
+                }
+            }
+            GamePatch patch = new GamePatch();
+            patch.setPlatform(platform);
+            patch.setClientVersion(clientVersion);
+            patch.setResourceVersion(resourceVersion);
+            patch.setUrl(url);
+            patch.setSha256(sha256);
+            patch.setSize(size);
+            patch.setCreatedAt(OffsetDateTime.now());
+            gamePatchMapper.insert(patch);
+        }
+    }
+
+    /**
+     * Delete a patch that is not published (from admin).
+     */
+    public void removePatch(long id) {
+        synchronized (gameVersionCache) {
+            requireUnpublishedPatch(id);
+            gamePatchMapper.deleteById(id);
+        }
+    }
+
+    /**
+     * Release a patch to everyone (from admin): resource_version becomes the patch's version and the patch is marked published, in one transaction.
+     */
+    public void publishPatch(long id) {
+        synchronized (gameVersionCache) {
+            GamePatch patch = requireUnpublishedPatch(id);
+            GameVersion previous = getGameVersion(patch.getPlatform());
+            if (previous == null || compareVersions(patch.getClientVersion(), previous.getClientVersion().trim()) != 0) {
+                throw new IllegalArgumentException("patch is for client " + patch.getClientVersion() + ", current client version is "
+                        + (previous == null ? "not configured" : previous.getClientVersion()));
+            }
+            if (compareVersions(patch.getResourceVersion(), previous.getResourceVersion().trim()) <= 0) {
+                throw new IllegalArgumentException("patch " + patch.getResourceVersion() + " must be higher than current resource version " + previous.getResourceVersion());
+            }
+            GameVersion gameVersion = new GameVersion();
+            gameVersion.setId(previous.getId());
+            gameVersion.setPlatform(previous.getPlatform());
+            gameVersion.setClientVersion(previous.getClientVersion());
+            gameVersion.setResourceVersion(patch.getResourceVersion());
+            gameVersion.setReviewClientVersion(previous.getReviewClientVersion());
+            gameVersion.setCreatedAt(previous.getCreatedAt());
+            gameVersion.setUpdatedAt(OffsetDateTime.now());
+            patch.setPublished(true);
+            transactionTemplate.executeWithoutResult(status -> {
+                if (gameVersionMapper.update(gameVersion, Wrappers.<GameVersion>lambdaUpdate().eq(GameVersion::getPlatform, gameVersion.getPlatform())) != 1
+                        || gamePatchMapper.updateById(patch) != 1) {
+                    throw new IllegalStateException("game_version or game_patch row is gone");
+                }
+            });
+            // DB first here: clients must not see the new version before the patch row is committed.
+            gameVersionCache.put(gameVersion.getPlatform(), gameVersion);
+        }
+    }
+
+    private GamePatch requireUnpublishedPatch(long id) {
+        GamePatch patch = gamePatchMapper.selectById(id);
+        if (patch == null) {
+            throw new IllegalArgumentException("patch not found");
+        }
+        if (patch.isPublished()) {
+            throw new IllegalArgumentException("patch is already published");
+        }
+        return patch;
     }
 
     private int compareVersions(String clientVersion, String serverVersion) {
@@ -265,7 +392,8 @@ public class VersionService implements InitializingBean {
 
     /**
      * @param platform normalized platform
-     * @param review the client is the platform's review build
+     * @param patchUrl patch fields are set only when needResourceUpdate is true, otherwise empty / 0
+     * @param review an unbound user with the platform's review build
      */
     public record VersionCheckResult(String platform, String serverClientVersion, String serverResourceVersion,
                                      boolean needClientUpdate, boolean needResourceUpdate,

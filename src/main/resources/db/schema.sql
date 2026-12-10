@@ -7,27 +7,41 @@ CREATE TABLE login_user (
     nickname VARCHAR(256) NOT NULL DEFAULT '',
     avatar_url TEXT NOT NULL DEFAULT '',
     login_ip VARCHAR(64) NOT NULL DEFAULT '',
+    -- game_server.server_id this user always logs in to (test accounts). NULL: routed by client version.
+    server_id INTEGER,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_login_user_account UNIQUE (account),
     CONSTRAINT uk_login_user_platform_app_anchor UNIQUE (platform, app_id, anchor_open_id)
 );
+CREATE INDEX idx_login_user_server_id ON login_user (server_id) WHERE server_id IS NOT NULL;
 
 -- One row per platform (login request field platform, lower case, e.g. douyin).
--- patch_*: cumulative resource patch (.pck) that brings client_version up to resource_version. Empty / 0 means no patch.
 -- review_client_version: a client whose version equals it goes to the review servers of that platform. NULL means no review build.
 CREATE TABLE game_version (
     id SERIAL PRIMARY KEY,
     platform VARCHAR(32) NOT NULL,
     client_version VARCHAR(64) NOT NULL,
     resource_version VARCHAR(64) NOT NULL,
-    patch_url VARCHAR(512) NOT NULL DEFAULT '',
-    patch_sha256 VARCHAR(64) NOT NULL DEFAULT '',
-    patch_size BIGINT NOT NULL DEFAULT 0,
     review_client_version VARCHAR(64),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_game_version_platform UNIQUE (platform)
+);
+
+-- Client resource patches (.pck), one row per patch. A patch brings the full package client_version to resource_version.
+-- published = false: only offered to users bound to a review server. Publishing sets game_version.resource_version to it.
+CREATE TABLE game_patch (
+    id BIGSERIAL PRIMARY KEY,
+    platform VARCHAR(32) NOT NULL,
+    client_version VARCHAR(64) NOT NULL,
+    resource_version VARCHAR(64) NOT NULL,
+    url VARCHAR(512) NOT NULL,
+    sha256 VARCHAR(64) NOT NULL,
+    size BIGINT NOT NULL,
+    published BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_game_patch_version UNIQUE (platform, client_version, resource_version)
 );
 
 -- Game servers login routes clients to: one online and one review server per platform.

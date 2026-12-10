@@ -13,6 +13,7 @@
         <result property="nickname" column="nickname"/>
         <result property="avatarUrl" column="avatar_url"/>
         <result property="loginIp" column="login_ip"/>
+        <result property="serverId" column="server_id"/>
         <result property="createdAt" column="created_at"/>
         <result property="updatedAt" column="updated_at"/>
     </resultMap>
@@ -26,7 +27,7 @@
             avatar_url = EXCLUDED.avatar_url,
             login_ip = EXCLUDED.login_ip,
             updated_at = CURRENT_TIMESTAMP
-        RETURNING id, platform, account, app_id, anchor_open_id, nickname, avatar_url, login_ip, created_at, updated_at
+        RETURNING id, platform, account, app_id, anchor_open_id, nickname, avatar_url, login_ip, server_id, created_at, updated_at
     </select>
 
     <select id="upsertLocal" resultMap="loginUserResultMap" affectData="true" flushCache="true">
@@ -41,7 +42,7 @@
             nickname = EXCLUDED.nickname,
             login_ip = EXCLUDED.login_ip,
             updated_at = CURRENT_TIMESTAMP
-        RETURNING id, platform, account, app_id, anchor_open_id, nickname, avatar_url, login_ip, created_at, updated_at
+        RETURNING id, platform, account, app_id, anchor_open_id, nickname, avatar_url, login_ip, server_id, created_at, updated_at
     </select>
 
 </mapper>

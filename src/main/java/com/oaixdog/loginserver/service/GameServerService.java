@@ -127,6 +127,21 @@ public class GameServerService implements InitializingBean {
         return findInCache(platform, serverGroup);
     }
 
+    /**
+     * The server with this serverId, or null.
+     */
+    public GameServer getGameServer(int serverId) {
+        GameServer found = gameServerCache.get(serverId);
+        if (found != null) {
+            return found;
+        }
+        found = gameServerMapper.selectOne(Wrappers.<GameServer>lambdaQuery().eq(GameServer::getServerId, serverId));
+        if (found != null) {
+            gameServerCache.putIfAbsent(serverId, found);
+        }
+        return found;
+    }
+
     private static String trimToEmpty(String value) {
         return value == null ? "" : value.trim();
     }

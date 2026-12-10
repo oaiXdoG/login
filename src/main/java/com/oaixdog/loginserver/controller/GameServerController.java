@@ -1,10 +1,19 @@
 package com.oaixdog.loginserver.controller;
 
+import com.oaixdog.loginserver.entity.GamePatch;
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.GameVersion;
+import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.service.GameServerService;
+import com.oaixdog.loginserver.service.GameUserService;
 import com.oaixdog.loginserver.service.VersionService;
 import com.oaixdog.loginserver.pojo.GamePlatform;
+import com.oaixdog.protocol.login.GamePatchAdd;
+import com.oaixdog.protocol.login.GamePatchInfo;
+import com.oaixdog.protocol.login.GamePatchList;
+import com.oaixdog.protocol.login.GamePatchListResult;
+import com.oaixdog.protocol.login.GamePatchPublish;
+import com.oaixdog.protocol.login.GamePatchRemove;
 import com.oaixdog.protocol.login.GamePlatformInfo;
 import com.oaixdog.protocol.login.GamePlatformList;
 import com.oaixdog.protocol.login.GamePlatformListResult;
@@ -13,6 +22,10 @@ import com.oaixdog.protocol.login.GameServerList;
 import com.oaixdog.protocol.login.GameServerRemove;
 import com.oaixdog.protocol.login.GameServerSave;
 import com.oaixdog.protocol.login.GameServerListResult;
+import com.oaixdog.protocol.login.GameUserInfo;
+import com.oaixdog.protocol.login.GameUserList;
+import com.oaixdog.protocol.login.GameUserListResult;
+import com.oaixdog.protocol.login.GameUserServerSave;
 import com.oaixdog.protocol.login.GameVersionInfo;
 import com.oaixdog.protocol.login.GameVersionList;
 import com.oaixdog.protocol.login.GameVersionListResult;
@@ -31,7 +44,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * RPC entry of the login module (com.oaixdog.protocol.login): server list and server/version management from admin.
+ * RPC entry of the login module (com.oaixdog.protocol.login): servers, versions, client patches and user bindings managed from admin.
  */
 @Component
 @RequiredArgsConstructor
@@ -41,6 +54,7 @@ public class GameServerController {
 
     private final GameServerService gameServerService;
     private final VersionService versionService;
+    private final GameUserService gameUserService;
 
     @PacketReceiver
     public void atGameServerList(Session session, GameServerList request, SignalAttachment attachment) {
@@ -102,10 +116,9 @@ public class GameServerController {
             return;
         }
         try {
-            versionService.saveGameVersion(version.getPlatform(), version.getClientVersion(), version.getResourceVersion(), version.getReviewClientVersion(),
-                    version.getPatchUrl(), version.getPatchSha256(), version.getPatchSize());
-            log.info("game version saved, platform={}, clientVersion={}, resourceVersion={}, reviewClientVersion={}, patchUrl={}",
-                    version.getPlatform(), version.getClientVersion(), version.getResourceVersion(), version.getReviewClientVersion(), version.getPatchUrl());
+            versionService.saveGameVersion(version.getPlatform(), version.getClientVersion(), version.getResourceVersion(), version.getReviewClientVersion());
+            log.info("game version saved, platform={}, clientVersion={}, resourceVersion={}, reviewClientVersion={}",
+                    version.getPlatform(), version.getClientVersion(), version.getResourceVersion(), version.getReviewClientVersion());
             reply(session, Message.valueSuccess(""), attachment);
         } catch (IllegalArgumentException exception) {
             reply(session, Message.valueError(exception.getMessage()), attachment);
@@ -151,15 +164,127 @@ public class GameServerController {
         }
     }
 
+    @PacketReceiver
+    public void atGamePatchList(Session session, GamePatchList request, SignalAttachment attachment) {
+        GamePatchListResult result = new GamePatchListResult();
+        try {
+            List<GamePatchInfo> patches = new ArrayList<>();
+            for (GamePatch patch : versionService.listPatches()) {
+                GamePatchInfo info = new GamePatchInfo();
+                info.setId(patch.getId());
+                info.setPlatform(patch.getPlatform());
+                info.setClientVersion(patch.getClientVersion());
+                info.setResourceVersion(patch.getResourceVersion());
+                info.setUrl(patch.getUrl());
+                info.setSha256(patch.getSha256());
+                info.setSize(patch.getSize());
+                info.setPublished(patch.isPublished());
+                info.setCreatedAt(patch.getCreatedAt().toInstant().toEpochMilli());
+                patches.add(info);
+            }
+            result.setCode(1);
+            result.setMessage("");
+            result.setPatches(patches);
+        } catch (RuntimeException exception) {
+            log.error("failed to list patches", exception);
+            result.setMessage("list failed: " + exception.getMessage());
+        }
+        reply(session, result, attachment);
+    }
+
+    @PacketReceiver
+    public void atGamePatchAdd(Session session, GamePatchAdd request, SignalAttachment attachment) {
+        GamePatchInfo patch = request.getPatch();
+        if (patch == null) {
+            reply(session, Message.valueError("patch is required"), attachment);
+            return;
+        }
+        try {
+            versionService.addPatch(patch.getPlatform(), patch.getClientVersion(), patch.getResourceVersion(), patch.getUrl(), patch.getSha256(), patch.getSize());
+            log.info("patch added, platform={}, clientVersion={}, resourceVersion={}, url={}",
+                    patch.getPlatform(), patch.getClientVersion(), patch.getResourceVersion(), patch.getUrl());
+            reply(session, Message.valueSuccess(""), attachment);
+        } catch (IllegalArgumentException exception) {
+            reply(session, Message.valueError(exception.getMessage()), attachment);
+        } catch (RuntimeException exception) {
+            log.error("GamePatchAdd failed", exception);
+            reply(session, Message.valueError("failed: " + exception.getMessage()), attachment);
+        }
+    }
+
+    @PacketReceiver
+    public void atGamePatchRemove(Session session, GamePatchRemove request, SignalAttachment attachment) {
+        try {
+            versionService.removePatch(request.getId());
+            log.info("patch removed, id={}", request.getId());
+            reply(session, Message.valueSuccess(""), attachment);
+        } catch (IllegalArgumentException exception) {
+            reply(session, Message.valueError(exception.getMessage()), attachment);
+        } catch (RuntimeException exception) {
+            log.error("GamePatchRemove failed", exception);
+            reply(session, Message.valueError("failed: " + exception.getMessage()), attachment);
+        }
+    }
+
+    @PacketReceiver
+    public void atGamePatchPublish(Session session, GamePatchPublish request, SignalAttachment attachment) {
+        try {
+            versionService.publishPatch(request.getId());
+            log.info("patch published, id={}", request.getId());
+            reply(session, Message.valueSuccess(""), attachment);
+        } catch (IllegalArgumentException exception) {
+            reply(session, Message.valueError(exception.getMessage()), attachment);
+        } catch (RuntimeException exception) {
+            log.error("GamePatchPublish failed", exception);
+            reply(session, Message.valueError("failed: " + exception.getMessage()), attachment);
+        }
+    }
+
+    @PacketReceiver
+    public void atGameUserList(Session session, GameUserList request, SignalAttachment attachment) {
+        GameUserListResult result = new GameUserListResult();
+        try {
+            List<GameUserInfo> users = new ArrayList<>();
+            for (LoginUser user : gameUserService.listUsers(request.getKeyword())) {
+                GameUserInfo info = new GameUserInfo();
+                info.setId(user.getId());
+                info.setPlatform(user.getPlatform());
+                info.setAccount(user.getAccount() == null ? "" : user.getAccount());
+                info.setNickname(user.getNickname());
+                info.setOpenId(user.getAnchorOpenId());
+                info.setServerId(user.getServerId() == null ? 0 : user.getServerId());
+                users.add(info);
+            }
+            result.setCode(1);
+            result.setMessage("");
+            result.setUsers(users);
+        } catch (RuntimeException exception) {
+            log.error("failed to list users", exception);
+            result.setMessage("list failed: " + exception.getMessage());
+        }
+        reply(session, result, attachment);
+    }
+
+    @PacketReceiver
+    public void atGameUserServerSave(Session session, GameUserServerSave request, SignalAttachment attachment) {
+        try {
+            gameUserService.saveUserServer(request.getUserId(), request.getServerId());
+            log.info("user server saved, userId={}, serverId={}", request.getUserId(), request.getServerId());
+            reply(session, Message.valueSuccess(""), attachment);
+        } catch (IllegalArgumentException exception) {
+            reply(session, Message.valueError(exception.getMessage()), attachment);
+        } catch (RuntimeException exception) {
+            log.error("GameUserServerSave failed", exception);
+            reply(session, Message.valueError("failed: " + exception.getMessage()), attachment);
+        }
+    }
+
     private static GameVersionInfo toInfo(GameVersion gameVersion) {
         GameVersionInfo info = new GameVersionInfo();
         info.setPlatform(gameVersion.getPlatform());
         info.setClientVersion(gameVersion.getClientVersion());
         info.setResourceVersion(gameVersion.getResourceVersion());
         info.setReviewClientVersion(gameVersion.getReviewClientVersion() == null ? "" : gameVersion.getReviewClientVersion());
-        info.setPatchUrl(gameVersion.getPatchUrl() == null ? "" : gameVersion.getPatchUrl());
-        info.setPatchSha256(gameVersion.getPatchSha256() == null ? "" : gameVersion.getPatchSha256());
-        info.setPatchSize(gameVersion.getPatchSize());
         return info;
     }
 

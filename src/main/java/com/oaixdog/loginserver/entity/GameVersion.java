@@ -20,17 +20,10 @@ public class GameVersion {
     private String platform;
     private String clientVersion;
     private String resourceVersion;
-    // Patch for clientVersion that contains resourceVersion. Empty / 0 means no patch.
-    private String patchUrl;
-    private String patchSha256;
-    private long patchSize;
     // Nullable; clearing it must write NULL, so update it even when null.
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String reviewClientVersion;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
 
-    public boolean hasPatch() {
-        return patchUrl != null && !patchUrl.isEmpty();
-    }
 }

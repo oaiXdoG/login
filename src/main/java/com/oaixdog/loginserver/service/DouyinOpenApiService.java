@@ -14,6 +14,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
@@ -33,16 +35,43 @@ public class DouyinOpenApiService {
     private static final String CLIENT_CREDENTIAL_GRANT_TYPE = "client_credential";
     private static final String TOKEN_KEY_PREFIX = "douyin:access_token:";
     private static final long TOKEN_EXPIRE_OFFSET_SECONDS = 60;
+    // Douyin documents that a startup token is valid for 30 minutes, but not whether it can be used more than once.
+    private static final long ROOM_INFO_CACHE_MILLIS = Duration.ofMinutes(30).toMillis();
     private static final int HTTP_SUCCESS_MIN = 200;
     private static final int HTTP_SUCCESS_MAX = 300;
 
     private final ApplicationProperties properties;
     private final RedisService redisService;
     private final ReentrantReadWriteLock tokenLock = new ReentrantReadWriteLock();
+    // Startup token -> room info already fetched by a version check.
+    private final Map<String, CachedRoomInfo> roomInfoCache = new ConcurrentHashMap<>();
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(HTTP_TIMEOUT)
             .build();
+
+    /**
+     * Same as getLiveRoomInfo, but keeps the result for later calls with the same token: one launch with an update checks the version twice and then logs in.
+     */
+    public LiveRoomInfo getLiveRoomInfoAndCache(String startToken) {
+        long now = System.currentTimeMillis();
+        roomInfoCache.values().removeIf(cached -> cached.expireAt() <= now);
+        CachedRoomInfo cached = roomInfoCache.get(startToken);
+        if (cached != null) {
+            return cached.roomInfo();
+        }
+        LiveRoomInfo roomInfo = getLiveRoomInfo(startToken);
+        roomInfoCache.put(startToken, new CachedRoomInfo(roomInfo, now + ROOM_INFO_CACHE_MILLIS));
+        return roomInfo;
+    }
+
+    /**
+     * For login: use the room info a version check left and drop it, so that a later reconnect asks Douyin again as before.
+     */
+    public LiveRoomInfo takeLiveRoomInfo(String startToken) {
+        CachedRoomInfo cached = roomInfoCache.remove(startToken);
+        return cached != null && cached.expireAt() > System.currentTimeMillis() ? cached.roomInfo() : getLiveRoomInfo(startToken);
+    }
 
     public LiveRoomInfo getLiveRoomInfo(String startToken) {
         if (StringUtils.isBlank(startToken)) {
@@ -235,6 +264,9 @@ public class DouyinOpenApiService {
             @JsonProperty("anchor_open_id") String anchorOpenId,
             @JsonProperty("avatar_url") String avatarUrl,
             @JsonProperty("nick_name") String nickName) {
+    }
+
+    private record CachedRoomInfo(LiveRoomInfo roomInfo, long expireAt) {
     }
 
     private record LiveRoomInfoRequest(String token) {

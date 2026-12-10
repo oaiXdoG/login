@@ -9,7 +9,7 @@ public class VersionResponse {
     private String serverResourceVersion;
     private boolean needClientUpdate;
     private boolean needResourceUpdate;
-    // Set only when needResourceUpdate is true, otherwise empty / 0.
+    // The patch to install. Set only when needResourceUpdate is true, otherwise empty / 0.
     private String patchUrl;
     private String patchSha256;
     private long patchSize;

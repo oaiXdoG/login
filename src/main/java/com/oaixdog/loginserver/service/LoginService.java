@@ -1,5 +1,6 @@
 package com.oaixdog.loginserver.service;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.config.ApplicationProperties;
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.LoginUser;
@@ -15,6 +16,8 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Service
@@ -22,6 +25,7 @@ import java.util.List;
 public class LoginService {
 
     private static final int LIVE_DATA_TASK_RETRY_TIMES = 3;
+    private static final int VERSION_USER_TIMEOUT_SECONDS = 3;
     private static final String LOCAL_PLATFORM = "local";
     private static final List<String> LIVE_DATA_MESSAGE_TYPES = List.of("live_comment", "live_gift", "live_like", "live_fansclub");
 
@@ -36,32 +40,12 @@ public class LoginService {
     private final EventReportService eventReportService;
     private final GameServerService gameServerService;
     private final RedisService redisService;
+    private final GameUserService gameUserService;
 
     public LoginResult login(String platform, String account, String token, String clientVersion, String resourceVersion, String loginIp) {
-        // Review build (version == review_client_version) goes to review servers; everyone else passes the version check and goes to online servers.
-        VersionService.VersionCheckResult versionResult = versionService.checkVersion(platform, clientVersion, resourceVersion);
-        if (versionResult.needClientUpdate()) {
-            throw new BusinessException("client version is too old, update to " + versionResult.serverClientVersion());
-        }
-        if (versionResult.needResourceUpdate()) {
-            throw new BusinessException("client resource version is too old, update to " + versionResult.serverResourceVersion());
-        }
-
-        String serverGroup = versionResult.review() ? GameServer.GROUP_REVIEW : GameServer.GROUP_ONLINE;
-        GameServer gameServer = gameServerService.findServer(versionResult.platform(), serverGroup);
-        if (gameServer == null) {
-            log.warn("no game server, platform={}, group={}", versionResult.platform(), serverGroup);
-            throw new BusinessException(BusinessException.NO_AVAILABLE_SERVER, "server is under maintenance");
-        }
-
-        LoginUser user;
-        String loginPlatform;
-        // Room id is always reported as a string, matching x-roomid on the callback server. Empty for a local test login.
-        String roomId = "";
-        if (StringUtils.isNotBlank(account)) {
-            loginPlatform = LOCAL_PLATFORM;
-            user = loginUserMapper.upsertLocal(LOCAL_PLATFORM, properties.getDouyinAppId(), account.trim(), loginIp);
-        } else {
+        boolean local = StringUtils.isNotBlank(account);
+        DouyinOpenApiService.LiveRoomInfo liveRoomInfo = null;
+        if (!local) {
             if (StringUtils.isBlank(platform)) {
                 throw new BusinessException("login platform is required");
             }
@@ -71,13 +55,51 @@ public class LoginService {
             if (StringUtils.isBlank(token)) {
                 throw new BusinessException("douyin startup token is required");
             }
-            DouyinOpenApiService.LiveRoomInfo liveRoomInfo = douyinOpenApiService.getLiveRoomInfo(token);
+            liveRoomInfo = douyinOpenApiService.takeLiveRoomInfo(token);
             if (liveRoomInfo.roomId() <= 0) {
                 throw new IllegalStateException("douyin room info has no room id");
             }
             if (StringUtils.isBlank(liveRoomInfo.anchorOpenId())) {
                 throw new IllegalStateException("douyin room info has no anchor id");
             }
+        }
+
+        // The version rule depends on the user, so find the user first. Nothing is written and no push task is started before the version is accepted.
+        LoginUser existing = local ? findLocalUser(account) : findDouyinUser(liveRoomInfo);
+        VersionService.VersionCheckResult versionResult = versionService.checkVersion(platform, clientVersion, resourceVersion, existing);
+        if (versionResult.needClientUpdate()) {
+            throw new BusinessException("client version is too old, update to " + versionResult.serverClientVersion());
+        }
+        if (versionResult.needResourceUpdate()) {
+            throw new BusinessException("client resource version is too old, update to " + versionResult.serverResourceVersion());
+        }
+
+        // A bound user always goes to that server, even if it is gone (then login fails). Others: review build to review servers, everyone else to online servers.
+        GameServer gameServer;
+        if (existing != null && existing.getServerId() != null) {
+            gameServer = gameServerService.getGameServer(existing.getServerId());
+            if (gameServer == null) {
+                log.warn("bound game server not found, userId={}, serverId={}", existing.getId(), existing.getServerId());
+            }
+        } else {
+            String serverGroup = versionResult.review() ? GameServer.GROUP_REVIEW : GameServer.GROUP_ONLINE;
+            gameServer = gameServerService.findServer(versionResult.platform(), serverGroup);
+            if (gameServer == null) {
+                log.warn("no game server, platform={}, group={}", versionResult.platform(), serverGroup);
+            }
+        }
+        if (gameServer == null) {
+            throw new BusinessException(BusinessException.NO_AVAILABLE_SERVER, "server is under maintenance");
+        }
+
+        LoginUser user;
+        String loginPlatform;
+        // Room id is always reported as a string, matching x-roomid on the callback server. Empty for a local test login.
+        String roomId = "";
+        if (local) {
+            loginPlatform = LOCAL_PLATFORM;
+            user = loginUserMapper.upsertLocal(LOCAL_PLATFORM, properties.getDouyinAppId(), account.trim(), loginIp);
+        } else {
             loginPlatform = GamePlatform.DOUYIN.getCode();
             roomId = String.valueOf(liveRoomInfo.roomId());
             startLiveDataTasks(liveRoomInfo.roomId());
@@ -107,6 +129,54 @@ public class LoginService {
                 "resourceVersion", resourceVersion);
 
         return new LoginResult(loginTicket, gameServer.getHost(), gameServer.getPort());
+    }
+
+    /**
+     * Version check when the game opens. Finds out who the client is only when that can change the answer, to spare Douyin calls.
+     * Any failure to do so means an ordinary user: it must never keep an anchor out. Writes no user and starts no push task.
+     */
+    public VersionService.VersionCheckResult checkVersion(String platform, String account, String token, String clientVersion, String resourceVersion) {
+        VersionService.VersionCheckResult result = versionService.checkVersion(platform, clientVersion, resourceVersion, null);
+        if (StringUtils.isBlank(account) && StringUtils.isBlank(token)) {
+            return result;
+        }
+        try {
+            if (!versionService.dependsOnUser(platform, clientVersion) || !gameUserService.hasBoundUser()) {
+                return result;
+            }
+            LoginUser user = findVersionUser(platform, account, token);
+            return user == null ? result : versionService.checkVersion(platform, clientVersion, resourceVersion, user);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return result;
+        } catch (Exception exception) {
+            log.warn("version check could not identify the user, treated as an ordinary user: {}", exception.toString());
+            return result;
+        }
+    }
+
+    private LoginUser findVersionUser(String platform, String account, String token) throws Exception {
+        if (StringUtils.isNotBlank(account)) {
+            return findLocalUser(account);
+        }
+        if (GamePlatform.of(VersionService.normalizePlatform(platform)) != GamePlatform.DOUYIN) {
+            return null;
+        }
+        // The client gives up after 10 seconds, so do not wait for a slow Douyin. A late answer is still cached for the login.
+        FutureTask<DouyinOpenApiService.LiveRoomInfo> task = new FutureTask<>(() -> douyinOpenApiService.getLiveRoomInfoAndCache(token));
+        Thread.startVirtualThread(task);
+        return findDouyinUser(task.get(VERSION_USER_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    private LoginUser findLocalUser(String account) {
+        return loginUserMapper.selectOne(Wrappers.<LoginUser>lambdaQuery().eq(LoginUser::getAccount, account.trim()));
+    }
+
+    private LoginUser findDouyinUser(DouyinOpenApiService.LiveRoomInfo liveRoomInfo) {
+        return loginUserMapper.selectOne(Wrappers.<LoginUser>lambdaQuery()
+                .eq(LoginUser::getPlatform, GamePlatform.DOUYIN.getCode())
+                .eq(LoginUser::getAppId, properties.getDouyinAppId())
+                .eq(LoginUser::getAnchorOpenId, liveRoomInfo.anchorOpenId()));
     }
 
     private void startLiveDataTasks(long roomId) {
