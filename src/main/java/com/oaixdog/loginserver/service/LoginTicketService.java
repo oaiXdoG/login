@@ -11,7 +11,6 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
-import java.util.Arrays;
 import java.util.Base64;
 
 @Service
@@ -42,23 +41,6 @@ public class LoginTicketService {
             return Base64.getUrlEncoder().withoutPadding().encodeToString(ticket);
         } catch (GeneralSecurityException | IllegalArgumentException exception) {
             throw new IllegalStateException("failed to create login ticket", exception);
-        }
-    }
-
-    public String decrypt(String loginTicket) {
-        try {
-            byte[] keyBytes = Base64.getDecoder().decode(properties.getLoginTicketKey());
-            byte[] ticket = Base64.getUrlDecoder().decode(loginTicket);
-            if (ticket.length <= GCM_IV_LENGTH + GCM_TAG_LENGTH / Byte.SIZE) {
-                throw new IllegalArgumentException("login ticket format is invalid");
-            }
-            byte[] iv = Arrays.copyOfRange(ticket, 0, GCM_IV_LENGTH);
-            byte[] encrypted = Arrays.copyOfRange(ticket, GCM_IV_LENGTH, ticket.length);
-            Cipher cipher = Cipher.getInstance(AES_GCM);
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(keyBytes, "AES"), new GCMParameterSpec(GCM_TAG_LENGTH, iv));
-            return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
-        } catch (GeneralSecurityException | IllegalArgumentException exception) {
-            throw new IllegalArgumentException("failed to decrypt login ticket", exception);
         }
     }
 }

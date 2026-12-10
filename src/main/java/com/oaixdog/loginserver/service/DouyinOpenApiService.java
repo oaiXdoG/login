@@ -9,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -26,7 +25,6 @@ public class DouyinOpenApiService {
     private static final URI LIVE_ROOM_INFO_URI = URI.create("https://webcast.bytedance.com/api/webcastmate/info");
     private static final URI START_LIVE_DATA_TASK_URI = URI.create("https://webcast.bytedance.com/api/live_data/task/start");
     private static final URI STOP_LIVE_DATA_TASK_URI = URI.create("https://webcast.bytedance.com/api/live_data/task/stop");
-    private static final String QUERY_LIVE_DATA_TASK_STATUS_URL = "https://webcast.bytedance.com/api/live_data/task/get";
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(10);
     private static final String CONTENT_TYPE_HEADER = "Content-Type";
     private static final String JSON_CONTENT_TYPE = "application/json";
@@ -135,39 +133,6 @@ public class DouyinOpenApiService {
             throw new IllegalStateException("stop douyin push task interrupted", exception);
         } catch (java.io.IOException exception) {
             throw new IllegalStateException("stop douyin push task request failed", exception);
-        }
-    }
-
-    public int queryLiveDataTaskStatus(long roomId, String messageType) {
-        AccessToken accessToken = getAccessTokenWithCache();
-        String roomIdParam = URLEncoder.encode(String.valueOf(roomId), StandardCharsets.UTF_8);
-        String appIdParam = URLEncoder.encode(properties.getDouyinAppId(), StandardCharsets.UTF_8);
-        String messageTypeParam = URLEncoder.encode(messageType, StandardCharsets.UTF_8);
-        URI uri = URI.create(QUERY_LIVE_DATA_TASK_STATUS_URL + "?roomid=" + roomIdParam + "&appid=" + appIdParam + "&msg_type=" + messageTypeParam);
-        HttpRequest request = HttpRequest.newBuilder(uri)
-                .timeout(HTTP_TIMEOUT)
-                .header(CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE)
-                .header(LIVE_DATA_ACCESS_TOKEN_HEADER, accessToken.value())
-                .GET()
-                .build();
-
-        try {
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (!isSuccessfulStatus(response.statusCode())) {
-                throw new IllegalStateException("query douyin push task failed, HTTP " + response.statusCode());
-            }
-            LiveDataTaskResponse result = JsonUtils.string2Object(response.body(), LiveDataTaskResponse.class);
-            if (result == null || result.errNo() != 0 || result.data() == null || result.data().status() == null) {
-                long errNo = result == null ? -1 : result.errNo();
-                String errMsg = result == null ? "empty response" : result.errMsg();
-                throw new IllegalStateException("query douyin push task failed, err_no=" + errNo + ", err_msg=" + errMsg);
-            }
-            return result.data().status();
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("query douyin push task interrupted", exception);
-        } catch (java.io.IOException exception) {
-            throw new IllegalStateException("query douyin push task request failed", exception);
         }
     }
 
@@ -291,7 +256,7 @@ public class DouyinOpenApiService {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record LiveDataTaskData(@JsonProperty("task_id") String taskId, Integer status) {
+    private record LiveDataTaskData(@JsonProperty("task_id") String taskId) {
     }
 
     private record AccessTokenRequest(
