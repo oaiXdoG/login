@@ -37,7 +37,7 @@ class LoginServiceTest {
     }
 
     private void login(String clientVersion, String resourceVersion) {
-        fake.loginService.douyinLogin(FakeLogin.TOKEN, clientVersion, resourceVersion, IP);
+        fake.douyinLoginService.login(FakeLogin.TOKEN, clientVersion, resourceVersion, IP);
     }
 
     /** No update, and login enters this server. */

@@ -26,10 +26,8 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class LoginService {
 
-    private static final int LIVE_DATA_TASK_RETRY_TIMES = 3;
     private static final int VERSION_USER_TIMEOUT_SECONDS = 3;
     private static final String LOCAL_PLATFORM = "local";
-    private static final List<String> LIVE_DATA_MESSAGE_TYPES = List.of("live_comment", "live_gift", "live_like", "live_fansclub");
 
     // room id -> server_id of the game server this login chose. The callback server reads the same key (ForwardService.ROOM_SERVER_KEY) to send Douyin callbacks to that server; change both together.
     private static final String ROOM_SERVER_KEY = "room:server:";
@@ -45,7 +43,7 @@ public class LoginService {
     private final PatchGrayService patchGrayService;
 
     /**
-     * Local test login. The controller has checked the account and trimmed it.
+     * Local test login (not a platform). The controller has checked the account and trimmed it.
      */
     public LoginResponse localLogin(String platform, String account, String clientVersion, String resourceVersion, String loginIp) {
         LoginUser existing = findLocalUser(account);
@@ -56,35 +54,10 @@ public class LoginService {
     }
 
     /**
-     * Douyin login. The controller has checked the platform and that the token is not blank.
-     */
-    public LoginResponse douyinLogin(String token, String clientVersion, String resourceVersion, String loginIp) {
-        DouyinOpenApiService.LiveRoomInfo liveRoomInfo = douyinOpenApiService.takeLiveRoomInfo(token);
-        if (liveRoomInfo.roomId() <= 0) {
-            throw new IllegalStateException("douyin room info has no room id");
-        }
-        if (StringUtils.isBlank(liveRoomInfo.anchorOpenId())) {
-            throw new IllegalStateException("douyin room info has no anchor id");
-        }
-
-        String platform = GamePlatform.DOUYIN.getCode();
-        LoginUser existing = findDouyinUser(liveRoomInfo);
-        GameServer gameServer = chooseServer(platform, clientVersion, resourceVersion, loginIp, existing);
-
-        // Only after the version is accepted: start the push tasks, then write the user.
-        startLiveDataTasks(liveRoomInfo.roomId());
-        String nickname = liveRoomInfo.nickName() == null ? "" : liveRoomInfo.nickName();
-        String avatarUrl = liveRoomInfo.avatarUrl() == null ? "" : liveRoomInfo.avatarUrl();
-        LoginUser user = loginUserMapper.upsert(platform, properties.getDouyinAppId(), liveRoomInfo.anchorOpenId(), nickname, avatarUrl, loginIp);
-        // Room id is always reported as a string, matching x-roomid on the callback server.
-        return finishLogin(user, platform, String.valueOf(liveRoomInfo.roomId()), gameServer, clientVersion, resourceVersion, loginIp);
-    }
-
-    /**
      * Version check, then the game server for this login. Writes nothing.
      * existing is the user found before login (null for a new one): the gray list and the bound server depend on it.
      */
-    private GameServer chooseServer(String platform, String clientVersion, String resourceVersion, String loginIp, LoginUser existing) {
+    public GameServer chooseServer(String platform, String clientVersion, String resourceVersion, String loginIp, LoginUser existing) {
         VersionService.VersionCheckResult versionResult = versionService.checkVersion(platform, clientVersion, resourceVersion,
                 patchGrayService.matches(patchGrayService.listGrays(), loginIp, existing));
         if (versionResult.needClientUpdate()) {
@@ -124,7 +97,7 @@ public class LoginService {
     /**
      * Ticket, room route and login event once the user is written. roomId is empty when there is no room.
      */
-    private LoginResponse finishLogin(LoginUser user, String loginPlatform, String roomId, GameServer gameServer, String clientVersion, String resourceVersion, String loginIp) {
+    public LoginResponse finishLogin(LoginUser user, String loginPlatform, String roomId, GameServer gameServer, String clientVersion, String resourceVersion, String loginIp) {
         // The ticket carries an expiry. The game server rejects it after expireAt, and the client must log in again.
         long expireAt = System.currentTimeMillis() + properties.getTicketExpireSeconds() * 1000L;
         LoginTicketData ticketData = LoginTicketData.valueOf(user.getId(), user.getAnchorOpenId(), roomId, expireAt);
@@ -190,36 +163,10 @@ public class LoginService {
         return loginUserMapper.selectOne(Wrappers.<LoginUser>lambdaQuery().eq(LoginUser::getAccount, account.trim()));
     }
 
-    private LoginUser findDouyinUser(DouyinOpenApiService.LiveRoomInfo liveRoomInfo) {
+    public LoginUser findDouyinUser(DouyinOpenApiService.LiveRoomInfo liveRoomInfo) {
         return loginUserMapper.selectOne(Wrappers.<LoginUser>lambdaQuery()
                 .eq(LoginUser::getPlatform, GamePlatform.DOUYIN.getCode())
                 .eq(LoginUser::getAppId, properties.getDouyinAppId())
                 .eq(LoginUser::getAnchorOpenId, liveRoomInfo.anchorOpenId()));
-    }
-
-    private void startLiveDataTasks(long roomId) {
-        for (String messageType : LIVE_DATA_MESSAGE_TYPES) {
-            RuntimeException startException = null;
-            for (int retry = 0; retry <= LIVE_DATA_TASK_RETRY_TIMES; retry++) {
-                try {
-                    douyinOpenApiService.startLiveDataTask(roomId, messageType);
-                    startException = null;
-                    break;
-                } catch (RuntimeException exception) {
-                    startException = exception;
-                }
-            }
-            if (startException == null) {
-                continue;
-            }
-            for (String taskMessageType : LIVE_DATA_MESSAGE_TYPES) {
-                try {
-                    douyinOpenApiService.stopLiveDataTask(roomId, taskMessageType);
-                } catch (RuntimeException stopException) {
-                    log.error("failed to stop douyin push task, roomId={}, messageType={}", roomId, taskMessageType, stopException);
-                }
-            }
-            throw new IllegalStateException("failed to start douyin push task, messageType=" + messageType, startException);
-        }
     }
 }

@@ -5,6 +5,7 @@ import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.oaixdog.loginserver.protocol.ApiResponse;
 import com.oaixdog.loginserver.protocol.LoginRequest;
 import com.oaixdog.loginserver.protocol.LoginResponse;
+import com.oaixdog.loginserver.service.DouyinLoginService;
 import com.oaixdog.loginserver.service.EventReportService;
 import com.oaixdog.loginserver.service.LoginService;
 import com.zfoo.net.NetContext;
@@ -26,6 +27,7 @@ public class LoginController {
     private static final Logger log = LoggerFactory.getLogger(LoginController.class);
 
     private final LoginService loginService;
+    private final DouyinLoginService douyinLoginService;
     private final EventReportService eventReportService;
 
     @PacketReceiver
@@ -51,14 +53,14 @@ public class LoginController {
             if (StringUtils.isBlank(platform)) {
                 throw new BusinessException("login platform is required");
             }
-            // Only Douyin so far. A new platform gets its own block before this check.
-            if (GamePlatform.of(platform) != GamePlatform.DOUYIN) {
+            GamePlatform gamePlatform = GamePlatform.of(platform);
+            if (gamePlatform == null) {
                 throw new BusinessException("unsupported login platform " + platform.trim());
             }
-            if (StringUtils.isBlank(token)) {
-                throw new BusinessException("douyin startup token is required");
-            }
-            LoginResponse data = loginService.douyinLogin(token, clientVersion, resourceVersion, loginIp);
+            // Each platform has its own login service. A new GamePlatform will not compile until it has its case here.
+            LoginResponse data = switch (gamePlatform) {
+                case DOUYIN -> douyinLoginService.login(token, clientVersion, resourceVersion, loginIp);
+            };
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             NetContext.getRouter().send(session, ApiResponse.success(data), attachment);
         } catch (BusinessException exception) {

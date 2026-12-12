@@ -156,6 +156,8 @@ class FakeLogin {
         }
     }, patchGrayService);
 
+    final DouyinLoginService douyinLoginService = new DouyinLoginService(properties, douyin, loginUserMapper, loginService);
+
     void addServer(int serverId, String group) {
         GameServer server = new GameServer();
         server.setServerId(serverId);
