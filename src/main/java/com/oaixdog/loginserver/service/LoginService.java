@@ -9,6 +9,7 @@ import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.LoginUserMapper;
 import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.oaixdog.loginserver.pojo.LoginTicketData;
+import com.oaixdog.loginserver.protocol.LoginResponse;
 import com.zfoo.protocol.util.JsonUtils;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
@@ -46,7 +47,7 @@ public class LoginService {
     /**
      * Local test login. The controller has checked the account and trimmed it.
      */
-    public LoginResult localLogin(String platform, String account, String clientVersion, String resourceVersion, String loginIp) {
+    public LoginResponse localLogin(String platform, String account, String clientVersion, String resourceVersion, String loginIp) {
         LoginUser existing = findLocalUser(account);
         GameServer gameServer = chooseServer(platform, clientVersion, resourceVersion, loginIp, existing);
         LoginUser user = loginUserMapper.upsertLocal(LOCAL_PLATFORM, properties.getDouyinAppId(), account, loginIp);
@@ -57,7 +58,7 @@ public class LoginService {
     /**
      * Douyin login. The controller has checked the platform and that the token is not blank.
      */
-    public LoginResult douyinLogin(String token, String clientVersion, String resourceVersion, String loginIp) {
+    public LoginResponse douyinLogin(String token, String clientVersion, String resourceVersion, String loginIp) {
         DouyinOpenApiService.LiveRoomInfo liveRoomInfo = douyinOpenApiService.takeLiveRoomInfo(token);
         if (liveRoomInfo.roomId() <= 0) {
             throw new IllegalStateException("douyin room info has no room id");
@@ -123,7 +124,7 @@ public class LoginService {
     /**
      * Ticket, room route and login event once the user is written. roomId is empty when there is no room.
      */
-    private LoginResult finishLogin(LoginUser user, String loginPlatform, String roomId, GameServer gameServer, String clientVersion, String resourceVersion, String loginIp) {
+    private LoginResponse finishLogin(LoginUser user, String loginPlatform, String roomId, GameServer gameServer, String clientVersion, String resourceVersion, String loginIp) {
         // The ticket carries an expiry. The game server rejects it after expireAt, and the client must log in again.
         long expireAt = System.currentTimeMillis() + properties.getTicketExpireSeconds() * 1000L;
         LoginTicketData ticketData = LoginTicketData.valueOf(user.getId(), user.getAnchorOpenId(), roomId, expireAt);
@@ -143,7 +144,7 @@ public class LoginService {
                 "clientVersion", clientVersion,
                 "resourceVersion", resourceVersion);
 
-        return new LoginResult(loginTicket, gameServer.getHost(), gameServer.getPort());
+        return LoginResponse.valueOf(loginTicket, gameServer.getHost(), gameServer.getPort());
     }
 
     /**
@@ -221,6 +222,4 @@ public class LoginService {
             throw new IllegalStateException("failed to start douyin push task, messageType=" + messageType, startException);
         }
     }
-
-    public record LoginResult(String loginTicket, String host, int port) {}
 }
