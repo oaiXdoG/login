@@ -93,22 +93,29 @@ public class LoginService {
             throw new BusinessException("client resource version is too old, update to " + versionResult.serverResourceVersion());
         }
 
-        // Review build to the review servers, then the server set on the user even if it is gone (then login fails), everyone else to the online servers. The gray list plays no part.
-        GameServer gameServer;
+        GameServer gameServer = findGameServer(versionResult, existing);
+        if (gameServer == null) {
+            throw new BusinessException(BusinessException.NO_AVAILABLE_SERVER, "server is under maintenance");
+        }
+        return gameServer;
+    }
+
+    /**
+     * Review build to the review servers, then the server set on the user even if it is gone (then null), everyone else to the online servers.
+     * The gray list plays no part. Null when there is no server.
+     */
+    private GameServer findGameServer(VersionService.VersionCheckResult versionResult, LoginUser existing) {
         if (!versionResult.review() && existing != null && existing.getServerId() != null) {
-            gameServer = gameServerService.getGameServer(existing.getServerId());
+            GameServer gameServer = gameServerService.getGameServer(existing.getServerId());
             if (gameServer == null) {
                 log.warn("game server of the user not found, userId={}, serverId={}", existing.getId(), existing.getServerId());
             }
-        } else {
-            String serverGroup = versionResult.review() ? GameServer.GROUP_REVIEW : GameServer.GROUP_ONLINE;
-            gameServer = gameServerService.findServer(versionResult.platform(), serverGroup);
-            if (gameServer == null) {
-                log.warn("no game server, platform={}, group={}", versionResult.platform(), serverGroup);
-            }
+            return gameServer;
         }
+        String serverGroup = versionResult.review() ? GameServer.GROUP_REVIEW : GameServer.GROUP_ONLINE;
+        GameServer gameServer = gameServerService.findServer(versionResult.platform(), serverGroup);
         if (gameServer == null) {
-            throw new BusinessException(BusinessException.NO_AVAILABLE_SERVER, "server is under maintenance");
+            log.warn("no game server, platform={}, group={}", versionResult.platform(), serverGroup);
         }
         return gameServer;
     }
