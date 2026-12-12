@@ -27,7 +27,6 @@ import java.util.concurrent.TimeUnit;
 public class LoginService {
 
     private static final int VERSION_USER_TIMEOUT_SECONDS = 3;
-    private static final String LOCAL_PLATFORM = "local";
 
     // room id -> server_id of the game server this login chose. The callback server reads the same key (ForwardService.ROOM_SERVER_KEY) to send Douyin callbacks to that server; change both together.
     private static final String ROOM_SERVER_KEY = "room:server:";
@@ -41,17 +40,6 @@ public class LoginService {
     private final GameServerService gameServerService;
     private final RedisService redisService;
     private final PatchGrayService patchGrayService;
-
-    /**
-     * Local test login (not a platform). The controller has checked the account and trimmed it.
-     */
-    public LoginResponse localLogin(String platform, String account, String clientVersion, String resourceVersion, String loginIp) {
-        LoginUser existing = findLocalUser(account);
-        GameServer gameServer = chooseServer(platform, clientVersion, resourceVersion, loginIp, existing);
-        LoginUser user = loginUserMapper.upsertLocal(LOCAL_PLATFORM, properties.getDouyinAppId(), account, loginIp);
-        // Empty room id: a local login has no room and writes no room route.
-        return finishLogin(user, LOCAL_PLATFORM, "", gameServer, clientVersion, resourceVersion, loginIp);
-    }
 
     /**
      * Version check, then the game server for this login. Writes nothing.
@@ -159,7 +147,7 @@ public class LoginService {
         return findDouyinUser(task.get(VERSION_USER_TIMEOUT_SECONDS, TimeUnit.SECONDS));
     }
 
-    private LoginUser findLocalUser(String account) {
+    public LoginUser findLocalUser(String account) {
         return loginUserMapper.selectOne(Wrappers.<LoginUser>lambdaQuery().eq(LoginUser::getAccount, account.trim()));
     }
 

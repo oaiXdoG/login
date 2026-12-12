@@ -156,6 +156,7 @@ class FakeLogin {
         }
     }, patchGrayService);
 
+    final LocalLoginService localLoginService = new LocalLoginService(properties, loginUserMapper, loginService);
     final DouyinLoginService douyinLoginService = new DouyinLoginService(properties, douyin, loginUserMapper, loginService);
 
     void addServer(int serverId, String group) {

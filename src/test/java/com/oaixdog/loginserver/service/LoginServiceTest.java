@@ -240,8 +240,8 @@ class LoginServiceTest {
         fake.addPatch("1.1.0", "1.1.1");
         assertTrue(fake.loginService.checkVersion("", "tester", "", "1.1.0", "1.1.0", "").needResourceUpdate());
         assertFalse(fake.loginService.checkVersion("", "", "", "1.1.0", "1.1.0", "").needResourceUpdate());
-        assertThrows(BusinessException.class, () -> fake.loginService.localLogin("", "tester", "1.1.0", "1.1.0", ""));
-        assertEquals("online", fake.loginService.localLogin("", "tester", "1.1.0", "1.1.1", "").getHost());
+        assertThrows(BusinessException.class, () -> fake.localLoginService.login("", "tester", "1.1.0", "1.1.0", ""));
+        assertEquals("online", fake.localLoginService.login("", "tester", "1.1.0", "1.1.1", "").getHost());
         assertEquals(0, fake.roomInfoCalls);
     }
 }
