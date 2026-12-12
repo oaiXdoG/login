@@ -35,6 +35,9 @@
         </net:consumers>
     </net:net>
 
+    <!-- Same name as the Router <net:net> registers, so it replaces it: logs every request on the way in. -->
+    <bean id="com.zfoo.net.router.Router" class="com.oaixdog.loginserver.config.LogRouter"/>
+
     <!-- Registers @EventReceiver: AdminReportService reports when the admin server connects. -->
     <event:event id="eventBus"/>
 
