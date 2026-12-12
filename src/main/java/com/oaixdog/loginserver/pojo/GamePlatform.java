@@ -10,7 +10,7 @@ import java.util.Locale;
 public enum GamePlatform {
 
     DOUYIN("douyin", "抖音"),
-    // Local test login with an account, no platform login. The client sends an account instead of a platform.
+    // Local test login: the client sends platform=local and an account, no platform login.
     LOCAL("local", "本地测试");
 
     private final String code;

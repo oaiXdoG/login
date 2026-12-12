@@ -23,16 +23,15 @@ public class LocalLoginService {
     private final LoginService loginService;
 
     /**
-     * platform is the one the client sent, used only for the version check (blank means the default platform).
+     * A local test build is the default platform's build: its version and its servers.
      */
-    public LoginResponse login(String platform, String account, String clientVersion, String resourceVersion, String loginIp) {
-        // platform=local without an account reaches here too.
+    public LoginResponse login(String account, String clientVersion, String resourceVersion, String loginIp) {
         if (StringUtils.isBlank(account)) {
             throw new BusinessException("local login account is required");
         }
         String trimmedAccount = account.trim();
         LoginUser existing = loginService.findLocalUser(trimmedAccount);
-        GameServer gameServer = loginService.chooseServer(platform, clientVersion, resourceVersion, loginIp, existing);
+        GameServer gameServer = loginService.chooseServer(VersionService.DEFAULT_PLATFORM, clientVersion, resourceVersion, loginIp, existing);
         String loginPlatform = GamePlatform.LOCAL.getCode();
         LoginUser user = loginUserMapper.upsertLocal(loginPlatform, properties.getDouyinAppId(), trimmedAccount, loginIp);
         // Empty room id: a local login has no room and writes no room route.

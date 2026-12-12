@@ -43,14 +43,16 @@ public class LoginController {
             String clientVersion = request.getClientVersion();
             String resourceVersion = request.getResourceVersion();
 
-            // An account means a local test login, otherwise the platform the client sent.
-            GamePlatform gamePlatform = StringUtils.isNotBlank(account) ? GamePlatform.LOCAL : GamePlatform.of(platform);
+            if (StringUtils.isBlank(platform)) {
+                throw new BusinessException("login platform is required");
+            }
+            GamePlatform gamePlatform = GamePlatform.of(platform);
             if (gamePlatform == null) {
-                throw new BusinessException(StringUtils.isBlank(platform) ? "login platform is required" : "unsupported login platform " + platform.trim());
+                throw new BusinessException("unsupported login platform " + platform.trim());
             }
             // Each platform has its own login service. A new GamePlatform will not compile until it has its case here.
             LoginResponse data = switch (gamePlatform) {
-                case LOCAL -> localLoginService.login(platform, account, clientVersion, resourceVersion, loginIp);
+                case LOCAL -> localLoginService.login(account, clientVersion, resourceVersion, loginIp);
                 case DOUYIN -> douyinLoginService.login(token, clientVersion, resourceVersion, loginIp);
             };
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
