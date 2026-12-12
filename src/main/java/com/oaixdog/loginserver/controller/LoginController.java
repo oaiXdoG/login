@@ -5,7 +5,6 @@ import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.oaixdog.loginserver.protocol.ApiResponse;
 import com.oaixdog.loginserver.protocol.LoginRequest;
 import com.oaixdog.loginserver.protocol.LoginResponse;
-import com.oaixdog.loginserver.service.EventReportService;
 import com.oaixdog.loginserver.service.LoginService;
 import com.zfoo.net.NetContext;
 import com.zfoo.net.anno.PacketReceiver;
@@ -26,7 +25,6 @@ public class LoginController {
     private static final Logger log = LoggerFactory.getLogger(LoginController.class);
 
     private final LoginService loginService;
-    private final EventReportService eventReportService;
 
     @PacketReceiver
     public void atLoginRequest(Session session, LoginRequest request, HttpAttachment attachment) {
@@ -44,37 +42,23 @@ public class LoginController {
             if (StringUtils.isBlank(platform)) {
                 throw new BusinessException("login platform is required");
             }
+
             GamePlatform gamePlatform = GamePlatform.of(platform);
             if (gamePlatform == null) {
                 throw new BusinessException("unsupported login platform " + platform.trim());
             }
+
             LoginResponse data = loginService.login(gamePlatform, account, token, clientVersion, resourceVersion, loginIp);
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             NetContext.getRouter().send(session, ApiResponse.success(data), attachment);
         } catch (BusinessException exception) {
             log.warn("login rejected: {}", exception.getMessage());
-            reportLoginFail(session, request, "business", exception.getMessage());
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             NetContext.getRouter().send(session, ApiResponse.businessError(exception.getCode(), exception.getMessage()), attachment);
         } catch (Exception e) {
             log.error("login request failed", e);
-            reportLoginFail(session, request, "system", e.getMessage());
             attachment.setHttpResponseStatus(HttpResponseStatus.INTERNAL_SERVER_ERROR);
             NetContext.getRouter().send(session, ApiResponse.systemError(HttpResponseStatus.INTERNAL_SERVER_ERROR.code(), "internal server error"), attachment);
         }
-    }
-
-    /**
-     * Login failure. type is business (client too old, maintenance, and so on) or system (platform call failed, and so on).
-     */
-    private void reportLoginFail(Session session, LoginRequest request, String type, String reason) {
-        eventReportService.report("login_fail",
-                "type", type,
-                "reason", reason,
-                "ip", SessionUtils.toIp(session),
-                "platform", request == null ? null : request.getPlatform(),
-                "account", request == null ? null : request.getAccount(),
-                "clientVersion", request == null ? null : request.getClientVersion(),
-                "resourceVersion", request == null ? null : request.getResourceVersion());
     }
 }
