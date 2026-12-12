@@ -1,6 +1,7 @@
 package com.oaixdog.loginserver.controller;
 
 import com.oaixdog.loginserver.exception.BusinessException;
+import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.oaixdog.loginserver.protocol.ApiResponse;
 import com.oaixdog.loginserver.protocol.LoginRequest;
 import com.oaixdog.loginserver.protocol.LoginResponse;
@@ -11,6 +12,7 @@ import com.zfoo.net.anno.PacketReceiver;
 import com.zfoo.net.router.attachment.HttpAttachment;
 import com.zfoo.net.session.Session;
 import com.zfoo.net.util.SessionUtils;
+import com.zfoo.protocol.util.StringUtils;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -38,7 +40,29 @@ public class LoginController {
             String token = request.getToken();
             String clientVersion = request.getClientVersion();
             String resourceVersion = request.getResourceVersion();
-            LoginService.LoginResult result = loginService.login(platform, account, token, clientVersion, resourceVersion, loginIp);
+
+            LoginService.LoginResult result;
+            if (StringUtils.isNotBlank(account)) {
+                // Local test login: an account and no platform login.
+                result = loginService.localLogin(platform, account.trim(), clientVersion, resourceVersion, loginIp);
+            } else {
+                if (StringUtils.isBlank(platform)) {
+                    throw new BusinessException("login platform is required");
+                }
+                GamePlatform gamePlatform = GamePlatform.of(platform);
+                if (gamePlatform == null) {
+                    throw new BusinessException("unsupported login platform " + platform.trim());
+                }
+                // One branch per platform. A new GamePlatform will not compile until it has its branch here.
+                result = switch (gamePlatform) {
+                    case DOUYIN -> {
+                        if (StringUtils.isBlank(token)) {
+                            throw new BusinessException("douyin startup token is required");
+                        }
+                        yield loginService.douyinLogin(token, clientVersion, resourceVersion, loginIp);
+                    }
+                };
+            }
             LoginResponse data = LoginResponse.valueOf(result.loginTicket(), result.host(), result.port());
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             NetContext.getRouter().send(session, ApiResponse.success(data), attachment);

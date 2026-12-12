@@ -43,30 +43,47 @@ public class LoginService {
     private final RedisService redisService;
     private final PatchGrayService patchGrayService;
 
-    public LoginResult login(String platform, String account, String token, String clientVersion, String resourceVersion, String loginIp) {
-        boolean local = StringUtils.isNotBlank(account);
-        DouyinOpenApiService.LiveRoomInfo liveRoomInfo = null;
-        if (!local) {
-            if (StringUtils.isBlank(platform)) {
-                throw new BusinessException("login platform is required");
-            }
-            if (GamePlatform.of(platform) != GamePlatform.DOUYIN) {
-                throw new BusinessException("unsupported login platform " + platform.trim());
-            }
-            if (StringUtils.isBlank(token)) {
-                throw new BusinessException("douyin startup token is required");
-            }
-            liveRoomInfo = douyinOpenApiService.takeLiveRoomInfo(token);
-            if (liveRoomInfo.roomId() <= 0) {
-                throw new IllegalStateException("douyin room info has no room id");
-            }
-            if (StringUtils.isBlank(liveRoomInfo.anchorOpenId())) {
-                throw new IllegalStateException("douyin room info has no anchor id");
-            }
+    /**
+     * Local test login. The controller has checked the account and trimmed it.
+     */
+    public LoginResult localLogin(String platform, String account, String clientVersion, String resourceVersion, String loginIp) {
+        LoginUser existing = findLocalUser(account);
+        GameServer gameServer = chooseServer(platform, clientVersion, resourceVersion, loginIp, existing);
+        LoginUser user = loginUserMapper.upsertLocal(LOCAL_PLATFORM, properties.getDouyinAppId(), account, loginIp);
+        // Empty room id: a local login has no room and writes no room route.
+        return finishLogin(user, LOCAL_PLATFORM, "", gameServer, clientVersion, resourceVersion, loginIp);
+    }
+
+    /**
+     * Douyin login. The controller has checked the platform and that the token is not blank.
+     */
+    public LoginResult douyinLogin(String token, String clientVersion, String resourceVersion, String loginIp) {
+        DouyinOpenApiService.LiveRoomInfo liveRoomInfo = douyinOpenApiService.takeLiveRoomInfo(token);
+        if (liveRoomInfo.roomId() <= 0) {
+            throw new IllegalStateException("douyin room info has no room id");
+        }
+        if (StringUtils.isBlank(liveRoomInfo.anchorOpenId())) {
+            throw new IllegalStateException("douyin room info has no anchor id");
         }
 
-        // The gray list depends on the user, so find the user first. Nothing is written and no push task is started before the version is accepted.
-        LoginUser existing = local ? findLocalUser(account) : findDouyinUser(liveRoomInfo);
+        String platform = GamePlatform.DOUYIN.getCode();
+        LoginUser existing = findDouyinUser(liveRoomInfo);
+        GameServer gameServer = chooseServer(platform, clientVersion, resourceVersion, loginIp, existing);
+
+        // Only after the version is accepted: start the push tasks, then write the user.
+        startLiveDataTasks(liveRoomInfo.roomId());
+        String nickname = liveRoomInfo.nickName() == null ? "" : liveRoomInfo.nickName();
+        String avatarUrl = liveRoomInfo.avatarUrl() == null ? "" : liveRoomInfo.avatarUrl();
+        LoginUser user = loginUserMapper.upsert(platform, properties.getDouyinAppId(), liveRoomInfo.anchorOpenId(), nickname, avatarUrl, loginIp);
+        // Room id is always reported as a string, matching x-roomid on the callback server.
+        return finishLogin(user, platform, String.valueOf(liveRoomInfo.roomId()), gameServer, clientVersion, resourceVersion, loginIp);
+    }
+
+    /**
+     * Version check, then the game server for this login. Writes nothing.
+     * existing is the user found before login (null for a new one): the gray list and the bound server depend on it.
+     */
+    private GameServer chooseServer(String platform, String clientVersion, String resourceVersion, String loginIp, LoginUser existing) {
         VersionService.VersionCheckResult versionResult = versionService.checkVersion(platform, clientVersion, resourceVersion,
                 patchGrayService.matches(patchGrayService.listGrays(), loginIp, existing));
         if (versionResult.needClientUpdate()) {
@@ -93,28 +110,17 @@ public class LoginService {
         if (gameServer == null) {
             throw new BusinessException(BusinessException.NO_AVAILABLE_SERVER, "server is under maintenance");
         }
+        return gameServer;
+    }
 
-        LoginUser user;
-        String loginPlatform;
-        // Room id is always reported as a string, matching x-roomid on the callback server. Empty for a local test login.
-        String roomId = "";
-        if (local) {
-            loginPlatform = LOCAL_PLATFORM;
-            user = loginUserMapper.upsertLocal(LOCAL_PLATFORM, properties.getDouyinAppId(), account.trim(), loginIp);
-        } else {
-            loginPlatform = GamePlatform.DOUYIN.getCode();
-            roomId = String.valueOf(liveRoomInfo.roomId());
-            startLiveDataTasks(liveRoomInfo.roomId());
-            String nickname = liveRoomInfo.nickName() == null ? "" : liveRoomInfo.nickName();
-            String avatarUrl = liveRoomInfo.avatarUrl() == null ? "" : liveRoomInfo.avatarUrl();
-            user = loginUserMapper.upsert(GamePlatform.DOUYIN.getCode(), properties.getDouyinAppId(), liveRoomInfo.anchorOpenId(), nickname, avatarUrl, loginIp);
-        }
-
+    /**
+     * Ticket, room route and login event once the user is written. roomId is empty when there is no room.
+     */
+    private LoginResult finishLogin(LoginUser user, String loginPlatform, String roomId, GameServer gameServer, String clientVersion, String resourceVersion, String loginIp) {
         // The ticket carries an expiry. The game server rejects it after expireAt, and the client must log in again.
         long expireAt = System.currentTimeMillis() + properties.getTicketExpireSeconds() * 1000L;
         LoginTicketData ticketData = LoginTicketData.valueOf(user.getId(), user.getAnchorOpenId(), roomId, expireAt);
-        String loginJson = JsonUtils.object2String(ticketData);
-        String loginTicket = loginTicketService.encrypt(loginJson);
+        String loginTicket = loginTicketService.encrypt(JsonUtils.object2String(ticketData));
 
         // A failed write fails the login: without it every callback of this room would be lost.
         if (StringUtils.isNotBlank(roomId)) {

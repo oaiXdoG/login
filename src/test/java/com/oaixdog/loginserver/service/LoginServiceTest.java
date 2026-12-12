@@ -37,7 +37,7 @@ class LoginServiceTest {
     }
 
     private void login(String clientVersion, String resourceVersion) {
-        fake.loginService.login("douyin", "", FakeLogin.TOKEN, clientVersion, resourceVersion, IP);
+        fake.loginService.douyinLogin(FakeLogin.TOKEN, clientVersion, resourceVersion, IP);
     }
 
     /** No update, and login enters this server. */
@@ -240,8 +240,8 @@ class LoginServiceTest {
         fake.addPatch("1.1.0", "1.1.1");
         assertTrue(fake.loginService.checkVersion("", "tester", "", "1.1.0", "1.1.0", "").needResourceUpdate());
         assertFalse(fake.loginService.checkVersion("", "", "", "1.1.0", "1.1.0", "").needResourceUpdate());
-        assertThrows(BusinessException.class, () -> fake.loginService.login("", "tester", "", "1.1.0", "1.1.0", ""));
-        assertEquals("online", fake.loginService.login("", "tester", "", "1.1.0", "1.1.1", "").host());
+        assertThrows(BusinessException.class, () -> fake.loginService.localLogin("", "tester", "1.1.0", "1.1.0", ""));
+        assertEquals("online", fake.loginService.localLogin("", "tester", "1.1.0", "1.1.1", "").host());
         assertEquals(0, fake.roomInfoCalls);
     }
 }
