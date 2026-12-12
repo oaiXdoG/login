@@ -1,12 +1,10 @@
 package com.oaixdog.loginserver.service;
 
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.config.ApplicationProperties;
 import com.oaixdog.loginserver.entity.GamePatchGray;
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.exception.BusinessException;
-import com.oaixdog.loginserver.mapper.LoginUserMapper;
 import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.oaixdog.loginserver.pojo.LoginTicketData;
 import com.oaixdog.loginserver.protocol.LoginResponse;
@@ -33,19 +31,50 @@ public class LoginService {
 
     private final ApplicationProperties properties;
     private final DouyinOpenApiService douyinOpenApiService;
-    private final LoginUserMapper loginUserMapper;
     private final LoginTicketService loginTicketService;
     private final VersionService versionService;
     private final EventReportService eventReportService;
     private final GameServerService gameServerService;
     private final RedisService redisService;
     private final PatchGrayService patchGrayService;
+    private final LocalLoginService localLoginService;
+    private final DouyinLoginService douyinLoginService;
+
+    /**
+     * Login of one platform. The controller has checked the platform. Each platform service does what is its own (who the user is, push tasks, writing the user);
+     * version check, server choice and ticket are done here. Nothing is written before the version is accepted.
+     */
+    public LoginResponse login(GamePlatform gamePlatform, String account, String token, String clientVersion, String resourceVersion, String loginIp) {
+        // A new GamePlatform will not compile until it has its case here.
+        return switch (gamePlatform) {
+            case LOCAL -> {
+                if (StringUtils.isBlank(account)) {
+                    throw new BusinessException("local login account is required");
+                }
+                LoginUser existing = localLoginService.findUser(account);
+                // A local test build is the default platform's build: its version and its servers.
+                GameServer gameServer = chooseServer(VersionService.DEFAULT_PLATFORM, clientVersion, resourceVersion, loginIp, existing);
+                LoginUser user = localLoginService.saveUser(account, loginIp);
+                // Empty room id: a local login has no room and writes no room route.
+                yield finishLogin(user, gamePlatform.getCode(), "", gameServer, clientVersion, resourceVersion, loginIp);
+            }
+            case DOUYIN -> {
+                DouyinOpenApiService.LiveRoomInfo liveRoomInfo = douyinLoginService.getLiveRoomInfo(token);
+                LoginUser existing = douyinLoginService.findUser(liveRoomInfo);
+                GameServer gameServer = chooseServer(gamePlatform.getCode(), clientVersion, resourceVersion, loginIp, existing);
+                douyinLoginService.startLiveDataTasks(liveRoomInfo.roomId());
+                LoginUser user = douyinLoginService.saveUser(liveRoomInfo, loginIp);
+                // Room id is always reported as a string, matching x-roomid on the callback server.
+                yield finishLogin(user, gamePlatform.getCode(), String.valueOf(liveRoomInfo.roomId()), gameServer, clientVersion, resourceVersion, loginIp);
+            }
+        };
+    }
 
     /**
      * Version check, then the game server for this login. Writes nothing.
      * existing is the user found before login (null for a new one): the gray list and the bound server depend on it.
      */
-    public GameServer chooseServer(String platform, String clientVersion, String resourceVersion, String loginIp, LoginUser existing) {
+    private GameServer chooseServer(String platform, String clientVersion, String resourceVersion, String loginIp, LoginUser existing) {
         VersionService.VersionCheckResult versionResult = versionService.checkVersion(platform, clientVersion, resourceVersion,
                 patchGrayService.matches(patchGrayService.listGrays(), loginIp, existing));
         if (versionResult.needClientUpdate()) {
@@ -85,7 +114,7 @@ public class LoginService {
     /**
      * Ticket, room route and login event once the user is written. roomId is empty when there is no room.
      */
-    public LoginResponse finishLogin(LoginUser user, String loginPlatform, String roomId, GameServer gameServer, String clientVersion, String resourceVersion, String loginIp) {
+    private LoginResponse finishLogin(LoginUser user, String loginPlatform, String roomId, GameServer gameServer, String clientVersion, String resourceVersion, String loginIp) {
         // The ticket carries an expiry. The game server rejects it after expireAt, and the client must log in again.
         long expireAt = System.currentTimeMillis() + properties.getTicketExpireSeconds() * 1000L;
         LoginTicketData ticketData = LoginTicketData.valueOf(user.getId(), user.getAnchorOpenId(), roomId, expireAt);
@@ -136,7 +165,7 @@ public class LoginService {
 
     private LoginUser findVersionUser(String platform, String account, String token) throws Exception {
         if (StringUtils.isNotBlank(account)) {
-            return findLocalUser(account);
+            return localLoginService.findUser(account);
         }
         if (StringUtils.isBlank(token) || GamePlatform.of(VersionService.normalizePlatform(platform)) != GamePlatform.DOUYIN) {
             return null;
@@ -144,17 +173,6 @@ public class LoginService {
         // The client gives up after 10 seconds, so do not wait for a slow Douyin. A late answer is still cached for the login.
         FutureTask<DouyinOpenApiService.LiveRoomInfo> task = new FutureTask<>(() -> douyinOpenApiService.getLiveRoomInfoAndCache(token));
         Thread.startVirtualThread(task);
-        return findDouyinUser(task.get(VERSION_USER_TIMEOUT_SECONDS, TimeUnit.SECONDS));
-    }
-
-    public LoginUser findLocalUser(String account) {
-        return loginUserMapper.selectOne(Wrappers.<LoginUser>lambdaQuery().eq(LoginUser::getAccount, account.trim()));
-    }
-
-    public LoginUser findDouyinUser(DouyinOpenApiService.LiveRoomInfo liveRoomInfo) {
-        return loginUserMapper.selectOne(Wrappers.<LoginUser>lambdaQuery()
-                .eq(LoginUser::getPlatform, GamePlatform.DOUYIN.getCode())
-                .eq(LoginUser::getAppId, properties.getDouyinAppId())
-                .eq(LoginUser::getAnchorOpenId, liveRoomInfo.anchorOpenId()));
+        return douyinLoginService.findUser(task.get(VERSION_USER_TIMEOUT_SECONDS, TimeUnit.SECONDS));
     }
 }

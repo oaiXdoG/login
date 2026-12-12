@@ -140,7 +140,10 @@ class FakeLogin {
         }
     };
 
-    final LoginService loginService = new LoginService(properties, douyin, loginUserMapper, new LoginTicketService(properties) {
+    final LocalLoginService localLoginService = new LocalLoginService(properties, loginUserMapper);
+    final DouyinLoginService douyinLoginService = new DouyinLoginService(properties, douyin, loginUserMapper);
+
+    final LoginService loginService = new LoginService(properties, douyin, new LoginTicketService(properties) {
         @Override
         public String encrypt(String json) {
             return "ticket";
@@ -154,10 +157,8 @@ class FakeLogin {
         public void set(String key, String value, Duration timeout) {
             redis.put(key, value);
         }
-    }, patchGrayService);
+    }, patchGrayService, localLoginService, douyinLoginService);
 
-    final LocalLoginService localLoginService = new LocalLoginService(properties, loginUserMapper, loginService);
-    final DouyinLoginService douyinLoginService = new DouyinLoginService(properties, douyin, loginUserMapper, loginService);
 
     void addServer(int serverId, String group) {
         GameServer server = new GameServer();

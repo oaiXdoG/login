@@ -2,6 +2,7 @@ package com.oaixdog.loginserver.service;
 
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.exception.BusinessException;
+import com.oaixdog.loginserver.pojo.GamePlatform;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -37,7 +38,7 @@ class LoginServiceTest {
     }
 
     private void login(String clientVersion, String resourceVersion) {
-        fake.douyinLoginService.login(FakeLogin.TOKEN, clientVersion, resourceVersion, IP);
+        fake.loginService.login(GamePlatform.DOUYIN, "", FakeLogin.TOKEN, clientVersion, resourceVersion, IP);
     }
 
     /** No update, and login enters this server. */
@@ -240,8 +241,8 @@ class LoginServiceTest {
         fake.addPatch("1.1.0", "1.1.1");
         assertTrue(fake.loginService.checkVersion("", "tester", "", "1.1.0", "1.1.0", "").needResourceUpdate());
         assertFalse(fake.loginService.checkVersion("", "", "", "1.1.0", "1.1.0", "").needResourceUpdate());
-        assertThrows(BusinessException.class, () -> fake.localLoginService.login("tester", "1.1.0", "1.1.0", ""));
-        assertEquals("online", fake.localLoginService.login("tester", "1.1.0", "1.1.1", "").getHost());
+        assertThrows(BusinessException.class, () -> fake.loginService.login(GamePlatform.LOCAL, "tester", "", "1.1.0", "1.1.0", ""));
+        assertEquals("online", fake.loginService.login(GamePlatform.LOCAL, "tester", "", "1.1.0", "1.1.1", "").getHost());
         assertEquals(0, fake.roomInfoCalls);
     }
 }

@@ -1,12 +1,11 @@
 package com.oaixdog.loginserver.service;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.config.ApplicationProperties;
-import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.LoginUserMapper;
 import com.oaixdog.loginserver.pojo.GamePlatform;
-import com.oaixdog.loginserver.protocol.LoginResponse;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,7 +14,7 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 
 /**
- * Douyin login. Version check, server choice, ticket and room route are shared and live in LoginService.
+ * What is Douyin login's own: the live room of the startup token, its user and its push tasks. LoginService.login drives the login.
  */
 @Slf4j
 @Service
@@ -28,9 +27,11 @@ public class DouyinLoginService {
     private final ApplicationProperties properties;
     private final DouyinOpenApiService douyinOpenApiService;
     private final LoginUserMapper loginUserMapper;
-    private final LoginService loginService;
 
-    public LoginResponse login(String token, String clientVersion, String resourceVersion, String loginIp) {
+    /**
+     * The live room of the startup token, taken from the cache /api/version filled when there is one.
+     */
+    public DouyinOpenApiService.LiveRoomInfo getLiveRoomInfo(String token) {
         if (StringUtils.isBlank(token)) {
             throw new BusinessException("douyin startup token is required");
         }
@@ -41,21 +42,26 @@ public class DouyinLoginService {
         if (StringUtils.isBlank(liveRoomInfo.anchorOpenId())) {
             throw new IllegalStateException("douyin room info has no anchor id");
         }
-
-        String platform = GamePlatform.DOUYIN.getCode();
-        LoginUser existing = loginService.findDouyinUser(liveRoomInfo);
-        GameServer gameServer = loginService.chooseServer(platform, clientVersion, resourceVersion, loginIp, existing);
-
-        // Only after the version is accepted: start the push tasks, then write the user.
-        startLiveDataTasks(liveRoomInfo.roomId());
-        String nickname = liveRoomInfo.nickName() == null ? "" : liveRoomInfo.nickName();
-        String avatarUrl = liveRoomInfo.avatarUrl() == null ? "" : liveRoomInfo.avatarUrl();
-        LoginUser user = loginUserMapper.upsert(platform, properties.getDouyinAppId(), liveRoomInfo.anchorOpenId(), nickname, avatarUrl, loginIp);
-        // Room id is always reported as a string, matching x-roomid on the callback server.
-        return loginService.finishLogin(user, platform, String.valueOf(liveRoomInfo.roomId()), gameServer, clientVersion, resourceVersion, loginIp);
+        return liveRoomInfo;
     }
 
-    private void startLiveDataTasks(long roomId) {
+    public LoginUser findUser(DouyinOpenApiService.LiveRoomInfo liveRoomInfo) {
+        return loginUserMapper.selectOne(Wrappers.<LoginUser>lambdaQuery()
+                .eq(LoginUser::getPlatform, GamePlatform.DOUYIN.getCode())
+                .eq(LoginUser::getAppId, properties.getDouyinAppId())
+                .eq(LoginUser::getAnchorOpenId, liveRoomInfo.anchorOpenId()));
+    }
+
+    public LoginUser saveUser(DouyinOpenApiService.LiveRoomInfo liveRoomInfo, String loginIp) {
+        String nickname = liveRoomInfo.nickName() == null ? "" : liveRoomInfo.nickName();
+        String avatarUrl = liveRoomInfo.avatarUrl() == null ? "" : liveRoomInfo.avatarUrl();
+        return loginUserMapper.upsert(GamePlatform.DOUYIN.getCode(), properties.getDouyinAppId(), liveRoomInfo.anchorOpenId(), nickname, avatarUrl, loginIp);
+    }
+
+    /**
+     * Starts the comment, gift, like and fans club push tasks of the room. If one cannot be started, stops them all and fails.
+     */
+    public void startLiveDataTasks(long roomId) {
         for (String messageType : LIVE_DATA_MESSAGE_TYPES) {
             RuntimeException startException = null;
             for (int retry = 0; retry <= LIVE_DATA_TASK_RETRY_TIMES; retry++) {

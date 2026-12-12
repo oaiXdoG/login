@@ -5,9 +5,8 @@ import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.oaixdog.loginserver.protocol.ApiResponse;
 import com.oaixdog.loginserver.protocol.LoginRequest;
 import com.oaixdog.loginserver.protocol.LoginResponse;
-import com.oaixdog.loginserver.service.DouyinLoginService;
 import com.oaixdog.loginserver.service.EventReportService;
-import com.oaixdog.loginserver.service.LocalLoginService;
+import com.oaixdog.loginserver.service.LoginService;
 import com.zfoo.net.NetContext;
 import com.zfoo.net.anno.PacketReceiver;
 import com.zfoo.net.router.attachment.HttpAttachment;
@@ -26,8 +25,7 @@ public class LoginController {
 
     private static final Logger log = LoggerFactory.getLogger(LoginController.class);
 
-    private final LocalLoginService localLoginService;
-    private final DouyinLoginService douyinLoginService;
+    private final LoginService loginService;
     private final EventReportService eventReportService;
 
     @PacketReceiver
@@ -50,11 +48,7 @@ public class LoginController {
             if (gamePlatform == null) {
                 throw new BusinessException("unsupported login platform " + platform.trim());
             }
-            // Each platform has its own login service. A new GamePlatform will not compile until it has its case here.
-            LoginResponse data = switch (gamePlatform) {
-                case LOCAL -> localLoginService.login(account, clientVersion, resourceVersion, loginIp);
-                case DOUYIN -> douyinLoginService.login(token, clientVersion, resourceVersion, loginIp);
-            };
+            LoginResponse data = loginService.login(gamePlatform, account, token, clientVersion, resourceVersion, loginIp);
             attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             NetContext.getRouter().send(session, ApiResponse.success(data), attachment);
         } catch (BusinessException exception) {
