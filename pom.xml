@@ -32,7 +32,19 @@
         </dependencies>
     </dependencyManagement>
 
+    <repositories>
+        <repository>
+            <id>douyin-openapi-repo</id>
+            <url>https://artifacts-cn-beijing.volces.com/repository/douyin-openapi/</url>
+        </repository>
+    </repositories>
+
     <dependencies>
+        <dependency>
+            <groupId>com.douyin.openapi</groupId>
+            <artifactId>sdk</artifactId>
+            <version>1.0.9</version>
+        </dependency>
         <dependency>
             <groupId>com.zfoo</groupId>
             <artifactId>boot</artifactId>

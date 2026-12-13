@@ -1,6 +1,10 @@
 package com.oaixdog.loginserver.protocol;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.zfoo.net.NetContext;
+import com.zfoo.net.router.attachment.HttpAttachment;
+import com.zfoo.net.session.Session;
+import io.netty.handler.codec.http.HttpResponseStatus;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -13,23 +17,17 @@ public class ApiResponse {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     private Object data;
 
-    public static ApiResponse success(Object data) {
-        return valueOf(0, "success", data);
-    }
 
-    public static ApiResponse businessError(int code, String message) {
-        return valueOf(code, message, null);
-    }
-
-    public static ApiResponse systemError(int code, String message) {
-        return valueOf(code, message, null);
-    }
-
-    public static ApiResponse valueOf(int code, String message, Object data) {
+    private static ApiResponse valueOf(int code, String message, Object data) {
         ApiResponse response = new ApiResponse();
         response.code = code;
         response.message = message;
         response.data = data;
         return response;
+    }
+
+    public static void send(Session session, HttpAttachment attachment, HttpResponseStatus status, int errorCode, String message, Object data) {
+        attachment.setHttpResponseStatus(status);
+        NetContext.getRouter().send(session, ApiResponse.valueOf(errorCode, message, data), attachment);
     }
 }

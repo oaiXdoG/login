@@ -29,7 +29,6 @@ public class GameServerService implements InitializingBean {
 
     private final GameServerMapper gameServerMapper;
 
-    // Keyed by server_id (the business number), not by the row id.
     private final Map<Integer, GameServer> gameServerCache = new ConcurrentHashMap<>();
 
     @Override
@@ -40,7 +39,6 @@ public class GameServerService implements InitializingBean {
             }
             log.info("preloaded game_server, count={}", gameServerCache.size());
         } catch (RuntimeException exception) {
-            // Do not block startup; servers are loaded on demand.
             log.warn("failed to preload game_server, will load on demand", exception);
         }
     }

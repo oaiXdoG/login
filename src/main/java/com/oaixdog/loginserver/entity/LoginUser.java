@@ -17,11 +17,12 @@ public class LoginUser {
     private Long id;
     private String platform;
     private String account;
-    private String appId;
     private String anchorOpenId;
     private String nickname;
     private String avatarUrl;
     private String loginIp;
+    private String clientVersion;
+    private String resourceVersion;
     // The server this user logs in to, set by hand; null: the online server. A review build goes to the review server regardless.
     private Integer serverId;
     private OffsetDateTime createdAt;

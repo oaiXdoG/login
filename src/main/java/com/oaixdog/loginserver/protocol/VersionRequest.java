@@ -9,12 +9,8 @@ import lombok.Setter;
 @Protocol(id = 2001)
 public class VersionRequest {
 
-    // Optional; blank means douyin.
-    private String platform;
+    private int platform;
     private String clientVersion;
     private String resourceVersion;
-    // Optional, same meaning as in LoginRequest. Only used to check the user against the gray list.
-    private String account;
-    private String token;
 
 }

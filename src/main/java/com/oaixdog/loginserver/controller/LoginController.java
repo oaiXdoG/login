@@ -34,9 +34,6 @@ public class LoginController {
     @PacketReceiver
     public void atLoginRequest(Session session, LoginRequest request, HttpAttachment attachment) {
         try {
-            if (request == null) {
-                throw new BusinessException("login request is required");
-            }
             String loginIp = SessionUtils.toIp(session);
             String account = request.getAccount();
             String platform = request.getPlatform();

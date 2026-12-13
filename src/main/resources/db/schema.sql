@@ -2,17 +2,19 @@ CREATE TABLE login_user (
     id BIGSERIAL PRIMARY KEY,
     platform VARCHAR(32) NOT NULL,
     account VARCHAR(128),
-    app_id VARCHAR(128) NOT NULL,
     anchor_open_id VARCHAR(256) NOT NULL,
     nickname VARCHAR(256) NOT NULL DEFAULT '',
     avatar_url TEXT NOT NULL DEFAULT '',
     login_ip VARCHAR(64) NOT NULL DEFAULT '',
+    -- client_version, resource_version: versions of the last login.
+    client_version VARCHAR(64) NOT NULL DEFAULT '',
+    resource_version VARCHAR(64) NOT NULL DEFAULT '',
     -- game_server.server_id this user logs in to, set by hand. NULL: the online server. A review build goes to the review server regardless.
     server_id INTEGER,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_login_user_account UNIQUE (account),
-    CONSTRAINT uk_login_user_platform_app_anchor UNIQUE (platform, app_id, anchor_open_id)
+    CONSTRAINT uk_login_user_platform_anchor UNIQUE (platform, anchor_open_id)
 );
 
 -- One row per platform (login request field platform, lower case, e.g. douyin).

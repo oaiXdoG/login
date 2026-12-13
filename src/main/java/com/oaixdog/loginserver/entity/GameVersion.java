@@ -17,7 +17,7 @@ public class GameVersion {
 
     @TableId(type = IdType.AUTO)
     private Integer id;
-    private String platform;
+    private Integer platformId;
     private String clientVersion;
     private String resourceVersion;
     // Nullable; clearing it must write NULL, so update it even when null.
