@@ -65,10 +65,16 @@ public class VersionController {
             }
 
             //校验客户端版本，客户端版本超前直接异常报错，小于就是需要更新，客户端版本是需要去平台重新下包
-            if (getVersionCheckResult(clientVersion, gameVersion.getClientVersion()) < 0) {
+            int checkResult = versionService.compareVersions(clientVersion, gameVersion.getClientVersion());
+            if (checkResult > 0) {
+                throw new BusinessException("invalid request parms");
+            }
+
+            if (checkResult < 0) {
                 ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder().needClientUpdate(true).build());
                 return;
             }
+
 
             //获取对平台的应客户端版本的补丁信息,对比
             String serverResourceVersion = gameVersion.getResourceVersion();
@@ -101,13 +107,5 @@ public class VersionController {
         }
     }
 
-    private int getVersionCheckResult(String clientVersion, String serverVersion) {
-        int checkResult = versionService.compareVersions(clientVersion, serverVersion);
-        if (checkResult > 0) {
-            //TODO如果出现这个情况，需要考虑下如何处理 ，客户端版本高于服务器记录，要么是服务器没有发布更新，要么是非正常请求，当前当做异常处理
-            throw new BusinessException("invalid request parms");
-        }
-        return checkResult;
-    }
 
 }
