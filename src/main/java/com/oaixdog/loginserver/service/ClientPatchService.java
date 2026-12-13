@@ -34,15 +34,26 @@ public class ClientPatchService implements InitializingBean {
         log.info("preloaded client_patch, count={}", clientPatchMap.size());
     }
 
-    public ClientPatch getClientPatch(int platform, String clientVersion) {
-        return getClientPatch(platform, clientVersion, false);
-    }
-
-    public ClientPatch getClientPatch(int platform, String clientVersion, boolean whiteIp) {
-        ConcurrentHashMap<Integer, ClientPatch> clientPatchMap = platform2IdClientPatchMap.get(platform);
-        if (clientPatchMap == null) {
+    public ClientPatch getClientPatch(int platformId, String clientVersion, boolean whiteIp) {
+        ConcurrentHashMap<Integer, ClientPatch> patches = platform2IdClientPatchMap.get(platformId);
+        if (patches == null) {
             return null;
         }
-
+        ClientPatch fullPatch = null;
+        for (ClientPatch patch : patches.values()) {
+            if (!patch.getActive()) {
+                continue;
+            }
+            if (!patch.getClientVersion().equals(clientVersion)) {
+                continue;
+            }
+            if (whiteIp && patch.getStatus() == ClientPatch.STATUS_GRAY) {
+                return patch;
+            }
+            if (patch.getStatus() == ClientPatch.STATUS_FULL) {
+                fullPatch = patch;
+            }
+        }
+        return fullPatch;
     }
 }

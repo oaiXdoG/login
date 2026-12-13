@@ -58,65 +58,42 @@ public class VersionController {
             if (gameVersion == null) {
                 throw new BusinessException("platform version is missing");
             }
-            //客户端版本等于审核版本直接放行
-            boolean reviewClient = gameVersion.getReviewClientVersion() != null && gameVersion.getResourceVersion().equals(clientVersion);
-            if (reviewClient) {
-                if (!resourceVersion.equals(gameVersion.getResourceVersion())) {
-                    throw new BusinessException("version error");
-                }
+            //客户端版本等于审核版本直接放行，不看资源版本
+            if (clientVersion.equals(gameVersion.getReviewClientVersion())) {
                 ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder().build());
                 return;
             }
 
             //校验客户端版本，客户端版本超前直接异常报错，小于就是需要更新，客户端版本是需要去平台重新下包
-            boolean clientUpdate = false;
-            int clientCheckResult = getVersionCheckResult(clientVersion, gameVersion.getClientVersion());
-            clientUpdate = clientCheckResult < 0;
-            if (clientUpdate) {
+            if (getVersionCheckResult(clientVersion, gameVersion.getClientVersion()) < 0) {
                 ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder().needClientUpdate(true).build());
-                return;
-            }
-
-            //校验资源版本
-            int resourceCheckResult = getVersionCheckResult(resourceVersion, gameVersion.getResourceVersion());
-            if (resourceCheckResult == 0) {
-                ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder().build());
                 return;
             }
 
             //获取对平台的应客户端版本的补丁信息,对比
             String serverResourceVersion = gameVersion.getResourceVersion();
-            String patchUrl = null;
-            String patchSha256 = null;
-            long patchSize = 0;
-            //如果ip在白名单，那就去补丁包里找一找当前是否最新的补丁，判断补丁是否出于未发布状态
-            ClientPatch patch = null;
-            //如果在白名单 ,暂时用true作为白名单的判断暂停
-            patch = clientPatchService.getClientPatch(platform, clientVersion, true);
-            if (patch != null) {
-                int result = versionService.compareVersions(serverResourceVersion, patch.getResourceVersion());
-                //有更新
-                if (result < 0) {
-                    serverResourceVersion = patch.getResourceVersion();
-                    patchUrl = patch.getUrl();
-                    patchSha256 = patch.getSha256();
-                    patchSize = patch.getSize();
-                }
+            boolean whiteIp = false;
+            //ip 在白名单：有灰度补丁就拿灰度补丁，否则拿全量补丁
+            ClientPatch patch = clientPatchService.getClientPatch(platform, clientVersion, whiteIp);
+            if (patch != null && versionService.compareVersions(serverResourceVersion, patch.getResourceVersion()) < 0) {
+                serverResourceVersion = patch.getResourceVersion();
+            } else {
+                patch = null;
             }
 
-            if (getVersionCheckResult(resourceVersion, serverResourceVersion) < 0) {
-                VersionResponse versionResponse = VersionResponse.builder()
-                        .patchUrl(patchUrl)
-                        .patchSha256(patchSha256)
-                        .patchSize(patchSize).build();
-                attachment.setHttpResponseStatus(HttpResponseStatus.OK);
-                ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", versionResponse);
+            if (patch == null || versionService.compareVersions(resourceVersion, serverResourceVersion) >= 0) {
+                ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder().build());
                 return;
             }
-            ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder().build());
+
+            VersionResponse versionResponse = VersionResponse.builder()
+                    .patchUrl(patch.getUrl())
+                    .patchSha256(patch.getSha256())
+                    .patchSize(patch.getSize())
+                    .build();
+            ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", versionResponse);
         } catch (BusinessException exception) {
             log.warn("version rejected: {}", exception.getMessage());
-            attachment.setHttpResponseStatus(HttpResponseStatus.OK);
             ApiResponse.send(session, attachment, HttpResponseStatus.OK, exception.getCode(), exception.getMessage(), null);
         } catch (Exception exception) {
             log.error("version request failed", exception);
