@@ -26,8 +26,6 @@ public class VersionService implements InitializingBean {
 
     private static final Logger log = LoggerFactory.getLogger(VersionService.class);
     private static final Pattern VERSION_PATTERN = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+");
-    private static final Pattern SHA256_PATTERN = Pattern.compile("[0-9a-f]{64}");
-    private static final int PATCH_URL_MAX_LENGTH = 512;
 
     private final GameVersionMapper gameVersionMapper;
 

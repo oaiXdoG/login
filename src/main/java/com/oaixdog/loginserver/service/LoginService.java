@@ -1,6 +1,5 @@
 package com.oaixdog.loginserver.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.config.ApplicationProperties;
 import com.oaixdog.loginserver.constants.Platform;
@@ -9,7 +8,6 @@ import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.GameVersion;
 import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.exception.BusinessException;
-import com.oaixdog.loginserver.mapper.GameServerMapper;
 import com.oaixdog.loginserver.mapper.LoginUserMapper;
 import com.oaixdog.loginserver.pojo.LoginTicketData;
 import com.oaixdog.loginserver.pojo.douyin.DouyinLiveRoomInfo;

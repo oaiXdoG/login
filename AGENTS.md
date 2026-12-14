@@ -59,7 +59,7 @@ public class ServerType {
 - 校验直接在方法里一条条写：`if (...) { throw new BusinessException(...); }`，前面用中文 `//` 注释说明这一步做什么。
 - 逻辑直接写在接收方法里，不拆成 helper 方法；需要提前结束就 `ApiResponse.send(...)` 然后 `return`。
 - 返回统一用 `ApiResponse.send(session, attachment, status, code, message, data)`，响应对象用 Lombok `@Builder`。
-- 输入不做 `trim`，版本号严格按格式校验，不合格直接拒绝。
+- 版本号严格按格式校验，不合格直接拒绝。trim 看时机用。
 
 ### 分支写法
 
