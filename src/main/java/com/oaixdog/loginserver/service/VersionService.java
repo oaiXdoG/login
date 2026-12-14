@@ -1,6 +1,8 @@
 package com.oaixdog.loginserver.service;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.entity.GameVersion;
+import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.GameVersionMapper;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
@@ -10,6 +12,9 @@ import org.springframework.beans.factory.InitializingBean;
 import org.springframework.stereotype.Service;
 
 import java.math.BigInteger;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,12 +34,15 @@ public class VersionService implements InitializingBean {
     //启动就加载到内存,并且所有的操作都是 先操作内存 在db ，所以直接去db ，如果是多实例，内存就替换成redis ，这样单节点和多节点的都可以处理
     private final Map<Integer, GameVersion> gameVersionCache = new ConcurrentHashMap<>();
 
+    private final Map<Integer, GameVersion> gameVersionIdCache = new ConcurrentHashMap<>();
+
     @Override
     public void afterPropertiesSet() {
         try {
             List<GameVersion> gameVersions = gameVersionMapper.selectList(null);
             for (GameVersion gameVersion : gameVersions) {
                 gameVersionCache.put(gameVersion.getPlatformId(), gameVersion);
+                gameVersionIdCache.put(gameVersion.getId(), gameVersion);
             }
             log.info("preloaded game_version, count={}", gameVersionCache.size());
         } catch (RuntimeException exception) {
@@ -44,6 +52,61 @@ public class VersionService implements InitializingBean {
 
     public GameVersion getGameVersion(int platformId) {
         return gameVersionCache.get(platformId);
+    }
+
+    public List<GameVersion> listGameVersions() {
+        List<GameVersion> versions = new ArrayList<>(gameVersionCache.values());
+        versions.sort(Comparator.comparing(GameVersion::getPlatformId));
+        return versions;
+    }
+
+    // 新增平台版本，同平台已存在则报错
+    public synchronized void addGameVersion(GameVersion gameVersion) {
+        if (gameVersionCache.containsKey(gameVersion.getPlatformId())) {
+            throw new BusinessException("platform version already exists: " + gameVersion.getPlatformId());
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        gameVersion.setId(null);
+        gameVersion.setCreatedAt(now);
+        gameVersion.setUpdatedAt(now);
+        gameVersionMapper.insert(gameVersion);
+        gameVersionCache.put(gameVersion.getPlatformId(), gameVersion);
+        gameVersionIdCache.put(gameVersion.getId(), gameVersion);
+    }
+
+    // 按主键 id 修改平台版本并同步缓存（不允许修改 platformId）
+    public synchronized void updateGameVersion(GameVersion gameVersion) {
+        GameVersion exist = gameVersionIdCache.get(gameVersion.getId());
+        if (exist == null) {
+            throw new BusinessException("game version not found, id=" + gameVersion.getId());
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        gameVersion.setPlatformId(exist.getPlatformId());
+        gameVersion.setCreatedAt(exist.getCreatedAt());
+        gameVersion.setUpdatedAt(now);
+        gameVersionMapper.update(null, Wrappers.lambdaUpdate(GameVersion.class)
+                .eq(GameVersion::getId, gameVersion.getId())
+                .set(GameVersion::getClientVersion, gameVersion.getClientVersion())
+                .set(GameVersion::getResourceVersion, gameVersion.getResourceVersion())
+                .set(GameVersion::getReviewClientVersion, gameVersion.getReviewClientVersion())
+                .set(GameVersion::getUpdatedAt, now));
+        gameVersionCache.put(exist.getPlatformId(), gameVersion);
+        gameVersionIdCache.put(gameVersion.getId(), gameVersion);
+    }
+
+    // 补丁全量时同步更新平台资源版本
+    public synchronized void updateResourceVersion(int platformId, String resourceVersion) {
+        GameVersion exist = gameVersionCache.get(platformId);
+        if (exist == null) {
+            throw new BusinessException("platform version is missing, platformId=" + platformId);
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        exist.setResourceVersion(resourceVersion);
+        exist.setUpdatedAt(now);
+        gameVersionMapper.update(null, Wrappers.lambdaUpdate(GameVersion.class)
+                .eq(GameVersion::getId, exist.getId())
+                .set(GameVersion::getResourceVersion, resourceVersion)
+                .set(GameVersion::getUpdatedAt, now));
     }
 
 
