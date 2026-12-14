@@ -71,4 +71,10 @@ public class GameServerService implements InitializingBean {
         return found;
     }
 
+    public List<GameServer> listGameServers() {
+        List<GameServer> servers = new ArrayList<>(gameServerCache.values());
+        servers.sort(Comparator.comparing(GameServer::getServerId));
+        return servers;
+    }
+
 }
