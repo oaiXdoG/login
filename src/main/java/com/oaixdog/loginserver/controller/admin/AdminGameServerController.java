@@ -37,8 +37,20 @@ public class AdminGameServerController {
 
     @PacketReceiver
     public void atGameServerList(Session session, GameServerList request, SignalAttachment attachment) {
+        List<GameServer> matched = gameServerService.listGameServers(
+                request.getPlatform(), request.getServerType(), request.getServerId());
+        long total = matched.size();
+        int page = Math.max(1, request.getPage());
+        int pageSize = request.getPageSize();
+        List<GameServer> pageList = matched;
+        if (pageSize > 0) {
+            int from = Math.min((page - 1) * pageSize, matched.size());
+            int to = Math.min(from + pageSize, matched.size());
+            pageList = matched.subList(from, to);
+        }
+
         List<GameServerInfo> servers = new ArrayList<>();
-        for (GameServer gameServer : gameServerService.listGameServers()) {
+        for (GameServer gameServer : pageList) {
             GameServerInfo info = new GameServerInfo();
             info.setId(gameServer.getId());
             info.setServerId(gameServer.getServerId());
@@ -54,9 +66,9 @@ public class AdminGameServerController {
         }
         GameServerListResult result = new GameServerListResult();
         result.setCode(1);
+        result.setTotal(total);
         result.setServers(servers);
         NetContext.getRouter().send(session, result, attachment);
-        log.info("gameServer list :{}", result);
     }
 
     @PacketReceiver

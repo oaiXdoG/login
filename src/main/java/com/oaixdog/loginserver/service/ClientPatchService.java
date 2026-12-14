@@ -1,10 +1,12 @@
 package com.oaixdog.loginserver.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.constants.PatchStatus;
 import com.oaixdog.loginserver.entity.ClientPatch;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.ClientPatchMapper;
+import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,9 +64,45 @@ public class ClientPatchService implements InitializingBean {
         return fullPatch;
     }
 
-    // 列出全部补丁（含历史废弃记录），最新的在前
-    public List<ClientPatch> listPatches() {
-        return clientPatchMapper.selectList(Wrappers.lambdaQuery(ClientPatch.class).orderByDesc(ClientPatch::getId));
+    // 按条件统计补丁总数（int 条件 -1 不筛选，clientVersion 为空不筛选）
+    public long countPatches(int platformId, String clientVersion, int status, int active) {
+        LambdaQueryWrapper<ClientPatch> query = Wrappers.lambdaQuery(ClientPatch.class);
+        if (platformId != -1) {
+            query.eq(ClientPatch::getPlatformId, platformId);
+        }
+        if (StringUtils.isNotBlank(clientVersion)) {
+            query.eq(ClientPatch::getClientVersion, clientVersion);
+        }
+        if (status != -1) {
+            query.eq(ClientPatch::getStatus, status);
+        }
+        if (active != -1) {
+            query.eq(ClientPatch::getActive, active == 1);
+        }
+        return clientPatchMapper.selectCount(query);
+    }
+
+    // 按条件分页查询补丁，按创建时间降序（id 降序）
+    public List<ClientPatch> listPatches(int page, int pageSize, int platformId, String clientVersion, int status, int active) {
+        LambdaQueryWrapper<ClientPatch> query = Wrappers.lambdaQuery(ClientPatch.class);
+        if (platformId != -1) {
+            query.eq(ClientPatch::getPlatformId, platformId);
+        }
+        if (StringUtils.isNotBlank(clientVersion)) {
+            query.eq(ClientPatch::getClientVersion, clientVersion);
+        }
+        if (status != -1) {
+            query.eq(ClientPatch::getStatus, status);
+        }
+        if (active != -1) {
+            query.eq(ClientPatch::getActive, active == 1);
+        }
+        query.orderByDesc(ClientPatch::getId);
+        if (pageSize > 0) {
+            int offset = (Math.max(1, page) - 1) * pageSize;
+            query.last("LIMIT " + pageSize + " OFFSET " + offset);
+        }
+        return clientPatchMapper.selectList(query);
     }
 
     // 上传补丁：active=true，status=0；自动废弃同平台同客户端版本旧的上传补丁

@@ -12,11 +12,6 @@
         <protocol location="com.zfoo.net.packet.common.Pong"/>
     </module>
 
-    <!-- RPC between services: admin module. The login server is a consumer and reports to the admin server. See AGENTS.md in the protocol project. -->
-    <module id="3" name="admin">
-        <protocol location="com.oaixdog.protocol.admin"/>
-    </module>
-
     <!-- RPC between services: log module. The login server is a consumer and reports events. -->
     <module id="4" name="log">
         <protocol location="com.oaixdog.protocol.log"/>

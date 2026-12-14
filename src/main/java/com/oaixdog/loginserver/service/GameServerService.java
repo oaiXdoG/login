@@ -76,9 +76,22 @@ public class GameServerService implements InitializingBean {
         return found;
     }
 
-    public List<GameServer> listGameServers() {
-        List<GameServer> servers = new ArrayList<>(gameServerCache.values());
-        servers.sort(Comparator.comparing(GameServer::getServerId));
+    // 按条件筛选游戏服并按 id 升序排列（-1 表示不筛选）
+    public List<GameServer> listGameServers(int platform, int serverType, int serverId) {
+        List<GameServer> servers = new ArrayList<>();
+        for (GameServer server : gameServerCache.values()) {
+            if (platform != -1 && server.getPlatform() != platform) {
+                continue;
+            }
+            if (serverType != -1 && server.getServerType() != serverType) {
+                continue;
+            }
+            if (serverId != -1 && server.getServerId() != serverId) {
+                continue;
+            }
+            servers.add(server);
+        }
+        servers.sort(Comparator.comparing(GameServer::getId));
         return servers;
     }
 

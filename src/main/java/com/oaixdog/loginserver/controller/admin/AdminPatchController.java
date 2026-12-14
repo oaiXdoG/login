@@ -41,8 +41,14 @@ public class AdminPatchController {
 
     @PacketReceiver
     public void atClientPatchList(Session session, ClientPatchList request, SignalAttachment attachment) {
+        long total = clientPatchService.countPatches(
+                request.getPlatformId(), request.getClientVersion(), request.getStatus(), request.getActive());
+        List<ClientPatch> pageList = clientPatchService.listPatches(
+                request.getPage(), request.getPageSize(),
+                request.getPlatformId(), request.getClientVersion(), request.getStatus(), request.getActive());
+
         List<ClientPatchInfo> patches = new ArrayList<>();
-        for (ClientPatch patch : clientPatchService.listPatches()) {
+        for (ClientPatch patch : pageList) {
             ClientPatchInfo info = new ClientPatchInfo();
             info.setId(patch.getId());
             info.setPlatformId(patch.getPlatformId());
@@ -59,6 +65,7 @@ public class AdminPatchController {
         }
         ClientPatchListResult result = new ClientPatchListResult();
         result.setCode(1);
+        result.setTotal(total);
         result.setPatches(patches);
         NetContext.getRouter().send(session, result, attachment);
     }

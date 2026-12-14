@@ -54,9 +54,16 @@ public class VersionService implements InitializingBean {
         return gameVersionCache.get(platformId);
     }
 
-    public List<GameVersion> listGameVersions() {
-        List<GameVersion> versions = new ArrayList<>(gameVersionCache.values());
-        versions.sort(Comparator.comparing(GameVersion::getPlatformId));
+    // 按条件筛选平台版本并按 id 升序排列（-1 表示不筛选）
+    public List<GameVersion> listGameVersions(int platformId) {
+        List<GameVersion> versions = new ArrayList<>();
+        for (GameVersion version : gameVersionCache.values()) {
+            if (platformId != -1 && version.getPlatformId() != platformId) {
+                continue;
+            }
+            versions.add(version);
+        }
+        versions.sort(Comparator.comparing(GameVersion::getId));
         return versions;
     }
 

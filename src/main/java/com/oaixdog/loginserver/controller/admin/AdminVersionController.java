@@ -35,8 +35,19 @@ public class AdminVersionController {
 
     @PacketReceiver
     public void atGameVersionList(Session session, GameVersionList request, SignalAttachment attachment) {
+        List<GameVersion> matched = versionService.listGameVersions(request.getPlatformId());
+        long total = matched.size();
+        int page = Math.max(1, request.getPage());
+        int pageSize = request.getPageSize();
+        List<GameVersion> pageList = matched;
+        if (pageSize > 0) {
+            int from = Math.min((page - 1) * pageSize, matched.size());
+            int to = Math.min(from + pageSize, matched.size());
+            pageList = matched.subList(from, to);
+        }
+
         List<GameVersionInfo> versions = new ArrayList<>();
-        for (GameVersion gameVersion : versionService.listGameVersions()) {
+        for (GameVersion gameVersion : pageList) {
             GameVersionInfo info = new GameVersionInfo();
             info.setId(gameVersion.getId());
             info.setPlatformId(gameVersion.getPlatformId());
@@ -47,6 +58,7 @@ public class AdminVersionController {
         }
         GameVersionListResult result = new GameVersionListResult();
         result.setCode(1);
+        result.setTotal(total);
         result.setVersions(versions);
         NetContext.getRouter().send(session, result, attachment);
     }
