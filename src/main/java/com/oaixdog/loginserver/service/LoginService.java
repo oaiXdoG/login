@@ -6,6 +6,7 @@ import com.oaixdog.loginserver.config.ApplicationProperties;
 import com.oaixdog.loginserver.constants.Platform;
 import com.oaixdog.loginserver.constants.ServerType;
 import com.oaixdog.loginserver.entity.GameServer;
+import com.oaixdog.loginserver.entity.GameVersion;
 import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.GameServerMapper;
@@ -40,9 +41,11 @@ public class LoginService {
 
     private final GameServerService gameServerService;
 
+    private final VersionService versionService;
+
     private final RedisService redisService;
 
-    public LoginResponse login(int platform, String account, String token, String clientVersion, String resourceVersion, String loginIp, boolean review) {
+    public LoginResponse login(int platform, String token, String clientVersion, String resourceVersion, String loginIp) {
         String openId = null;
         String roomId = "";
         String nickname = "";
@@ -56,12 +59,12 @@ public class LoginService {
                 avatarUrl = liveRoomInfo.avatarUrl() == null ? "" : liveRoomInfo.avatarUrl();
                 break;
             case Platform.Local:
-                if (StringUtils.isBlank(account)) {
+                if (StringUtils.isBlank(token)) {
                     throw new BusinessException("local login account is required");
                 }
-                account = account.trim();
-                openId = account;
-                nickname = account;
+                openId = token;
+                nickname = token;
+                roomId = token;
                 break;
         }
         LoginUser loginUser = loginUserMapper.selectOne(
@@ -82,17 +85,21 @@ public class LoginService {
             loginUserMapper.insert(loginUser);
         }
 
-        GameServer server = loginUser.getServerId() == null ? null : gameServerService.getGameServer(loginUser.getServerId());
-        if (server == null) {
-            server = gameServerService.findServer(platform, ServerType.Online);
-        }
+        GameVersion gameVersion = versionService.getGameVersion(platform);
+        boolean review = clientVersion.equals(gameVersion.getReviewClientVersion());
+        GameServer server;
         if (review) {
             server = gameServerService.findServer(platform, ServerType.Review);
+        } else {
+            server = loginUser.getServerId() == null ? null : gameServerService.getGameServer(loginUser.getServerId());
+            if (server == null || server.getServerType() == ServerType.Review) {
+                server = gameServerService.findServer(platform, ServerType.Online);
+            }
         }
 
         if (server == null) {
-            log.warn("no game server, platform={}, review={}, userServerId={}", platform, review, loginUser.getServerId());
-            throw new BusinessException(BusinessException.NO_AVAILABLE_SERVER, "server is under maintenance");
+            log.warn("no game server, platform={}, userServerId={}", platform, loginUser.getServerId());
+            throw new BusinessException(BusinessException.NO_AVAILABLE_SERVER, "server is busy");
         }
 
         switch (platform) {
@@ -116,12 +123,10 @@ public class LoginService {
         LoginTicketData ticketData = LoginTicketData.valueOf(loginUser.getId(), loginUser.getAnchorOpenId(), roomId, expireAt);
         String loginTicket = loginTicketService.encrypt(JsonUtils.object2String(ticketData));
 
-        if (StringUtils.isNotBlank(roomId)) {
-            redisService.set(ROOM_SERVER_KEY + roomId, String.valueOf(server.getServerId()), Duration.ofSeconds(properties.getTicketExpireSeconds()));
-        }
+        redisService.set(ROOM_SERVER_KEY + roomId, String.valueOf(server.getServerId()), Duration.ofSeconds(properties.getTicketExpireSeconds()));
 
-        log.info("login success, userId={}, platform={}, openId={}, roomId={}, serverId={}, host={}, port={}, review={}, clientVersion={}, resourceVersion={}, ip={}",
-                loginUser.getId(), platform, openId, roomId, server.getServerId(), server.getHost(), server.getPort(), review, clientVersion, resourceVersion, loginIp);
+        log.info("login success, userId={}, platform={}, openId={}, roomId={}, serverId={}, host={}, port={}, clientVersion={}, resourceVersion={}, ip={}",
+                loginUser.getId(), platform, openId, roomId, server.getServerId(), server.getHost(), server.getPort(), clientVersion, resourceVersion, loginIp);
         return LoginResponse.valueOf(loginTicket, server.getHost(), server.getPort());
     }
 }

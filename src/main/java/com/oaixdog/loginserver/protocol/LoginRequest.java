@@ -10,7 +10,6 @@ import lombok.Setter;
 public class LoginRequest {
 
     private int platform;
-    private String account;
     private String token;
     private String clientVersion;
     private String resourceVersion;

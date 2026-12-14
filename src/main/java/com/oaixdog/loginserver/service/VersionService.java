@@ -68,10 +68,7 @@ public class VersionService implements InitializingBean {
     }
 
     public boolean versionInvalid(String version) {
-        if (StringUtils.isBlank(version)) {
-            return false;
-        }
-        return !VERSION_PATTERN.matcher(version.trim()).matches();
+        return StringUtils.isBlank(version) || !VERSION_PATTERN.matcher(version).matches();
     }
 
 }
