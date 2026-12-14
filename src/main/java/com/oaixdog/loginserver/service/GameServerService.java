@@ -110,4 +110,15 @@ public class GameServerService implements InitializingBean {
         gameServerIdCache.put(gameServer.getId(), gameServer);
     }
 
+    // 按主键 id 删除游戏服并同步缓存
+    public synchronized void removeGameServer(long id) {
+        GameServer exist = gameServerIdCache.get(id);
+        if (exist == null) {
+            throw new BusinessException("game server not found, id=" + id);
+        }
+        gameServerMapper.deleteById(id);
+        gameServerCache.remove(exist.getServerId());
+        gameServerIdCache.remove(id);
+    }
+
 }

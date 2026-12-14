@@ -5,10 +5,14 @@ import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.service.GamePlatformService;
 import com.oaixdog.loginserver.service.GameServerService;
+import com.oaixdog.protocol.login.GamePlatformInfo;
+import com.oaixdog.protocol.login.GamePlatformList;
+import com.oaixdog.protocol.login.GamePlatformListResult;
 import com.oaixdog.protocol.login.GameServerAdd;
 import com.oaixdog.protocol.login.GameServerInfo;
 import com.oaixdog.protocol.login.GameServerList;
 import com.oaixdog.protocol.login.GameServerListResult;
+import com.oaixdog.protocol.login.GameServerRemove;
 import com.oaixdog.protocol.login.GameServerUpdate;
 import com.zfoo.net.NetContext;
 import com.zfoo.net.anno.PacketReceiver;
@@ -22,7 +26,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 @Component
 @RequiredArgsConstructor
@@ -164,6 +170,42 @@ public class AdminController {
             log.error("failed to update game server", exception);
             NetContext.getRouter().send(session, Message.valueError("update failed: " + exception.getMessage()), attachment);
         }
+    }
+
+    @PacketReceiver
+    public void atGameServerRemove(Session session, GameServerRemove request, SignalAttachment attachment) {
+        try {
+            long id = request.getId();
+            if (id <= 0) {
+                throw new BusinessException("id is required");
+            }
+            gameServerService.removeGameServer(id);
+            log.info("game server removed, id={}", id);
+            NetContext.getRouter().send(session, Message.valueSuccess(""), attachment);
+        } catch (BusinessException exception) {
+            log.warn("game server remove rejected: {}", exception.getMessage());
+            NetContext.getRouter().send(session, Message.valueError(exception.getMessage()), attachment);
+        } catch (Exception exception) {
+            log.error("failed to remove game server", exception);
+            NetContext.getRouter().send(session, Message.valueError("remove failed: " + exception.getMessage()), attachment);
+        }
+    }
+
+    @PacketReceiver
+    public void atGamePlatformList(Session session, GamePlatformList request, SignalAttachment attachment) {
+        List<GamePlatformInfo> platforms = new ArrayList<>();
+        for (Map.Entry<Integer, String> entry : gamePlatformService.getPlatformMap().entrySet()) {
+            GamePlatformInfo info = new GamePlatformInfo();
+            info.setPlatformId(entry.getKey());
+            info.setPlatform(entry.getValue());
+            platforms.add(info);
+        }
+        platforms.sort(Comparator.comparingInt(GamePlatformInfo::getPlatformId));
+        GamePlatformListResult result = new GamePlatformListResult();
+        result.setCode(1);
+        result.setMessage("");
+        result.setPlatforms(platforms);
+        NetContext.getRouter().send(session, result, attachment);
     }
 
 }

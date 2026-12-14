@@ -9,6 +9,7 @@ import org.springframework.beans.factory.InitializingBean;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
@@ -36,6 +37,10 @@ public class GamePlatformService implements InitializingBean {
 
     public boolean invalidPlatformId(int id) {
         return !platformMap.containsKey(id);
+    }
+
+    public Map<Integer, String> getPlatformMap() {
+        return platformMap;
     }
 
 }
