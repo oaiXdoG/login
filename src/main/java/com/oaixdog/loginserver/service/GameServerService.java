@@ -2,6 +2,7 @@ package com.oaixdog.loginserver.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.entity.GameServer;
+import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.GameServerMapper;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
@@ -30,11 +31,14 @@ public class GameServerService implements InitializingBean {
 
     private final Map<Integer, GameServer> gameServerCache = new ConcurrentHashMap<>();
 
+    private final Map<Long, GameServer> gameServerIdCache = new ConcurrentHashMap<>();
+
     @Override
     public void afterPropertiesSet() {
         try {
             for (GameServer gameServer : gameServerMapper.selectList(null)) {
                 gameServerCache.put(gameServer.getServerId(), gameServer);
+                gameServerIdCache.put(gameServer.getId(), gameServer);
             }
             log.info("preloaded game_server, count={}", gameServerCache.size());
         } catch (RuntimeException exception) {
@@ -67,6 +71,7 @@ public class GameServerService implements InitializingBean {
         found = gameServerMapper.selectOne(Wrappers.<GameServer>lambdaQuery().eq(GameServer::getServerId, serverId));
         if (found != null) {
             gameServerCache.putIfAbsent(serverId, found);
+            gameServerIdCache.putIfAbsent(found.getId(), found);
         }
         return found;
     }
@@ -75,6 +80,34 @@ public class GameServerService implements InitializingBean {
         List<GameServer> servers = new ArrayList<>(gameServerCache.values());
         servers.sort(Comparator.comparing(GameServer::getServerId));
         return servers;
+    }
+
+    // 新增游戏服，serverId 重复则报错
+    public synchronized void addGameServer(GameServer gameServer) {
+        if (getGameServer(gameServer.getServerId()) != null) {
+            throw new BusinessException("serverId already exists: " + gameServer.getServerId());
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        gameServer.setId(null);
+        gameServer.setCreatedAt(now);
+        gameServer.setUpdatedAt(now);
+        gameServerMapper.insert(gameServer);
+        gameServerCache.put(gameServer.getServerId(), gameServer);
+        gameServerIdCache.put(gameServer.getId(), gameServer);
+    }
+
+    // 按主键 id 修改游戏服并同步缓存
+    public synchronized void updateGameServer(GameServer gameServer) {
+        GameServer exist = gameServerIdCache.get(gameServer.getId());
+        if (exist == null) {
+            throw new BusinessException("game server not found, id=" + gameServer.getId());
+        }
+        gameServer.setCreatedAt(exist.getCreatedAt());
+        gameServer.setUpdatedAt(OffsetDateTime.now());
+        gameServerMapper.updateById(gameServer);
+        gameServerCache.remove(exist.getServerId());
+        gameServerCache.put(gameServer.getServerId(), gameServer);
+        gameServerIdCache.put(gameServer.getId(), gameServer);
     }
 
 }
