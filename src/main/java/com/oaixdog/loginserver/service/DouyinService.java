@@ -70,7 +70,7 @@ public class DouyinService {
         try {
             WebcastmateInfoRequest request = new WebcastmateInfoRequest();
             request.setToken(token);
-            request.setAccessToken(getClientToken());
+            request.setAccessToken(getAccessToken());
 
             WebcastmateInfoResponse response = client.WebcastmateInfo(request);
             log.info("douyin room info response {}", JsonUtils.object2String(response));
@@ -130,7 +130,7 @@ public class DouyinService {
             request.setRoomid(roomId);
             request.setAppid(properties.getDouyinAppId());
             request.setMsgType(messageType);
-            request.setAccessToken(getClientToken());
+            request.setAccessToken(getAccessToken());
 
             TaskStartResponse response = client.TaskStart(request);
             log.info("douyin push task start response, roomId={}, messageType={}, {}", roomId, messageType, JsonUtils.object2String(response));
@@ -150,7 +150,7 @@ public class DouyinService {
             HttpRequest request = HttpRequest.newBuilder(STOP_LIVE_DATA_TASK_URI)
                     .timeout(HTTP_TIMEOUT)
                     .header("Content-Type", "application/json")
-                    .header("access-token", getClientToken())
+                    .header("access-token", getAccessToken())
                     .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.object2String(body), StandardCharsets.UTF_8))
                     .build();
 
@@ -173,10 +173,10 @@ public class DouyinService {
         }
     }
 
-    private String getClientToken() throws Exception {
-        Token token = credential.getClientToken();
+    private String getAccessToken() throws Exception {
+        Token token = credential.getAccessToken();
         if (token == null || StringUtils.isBlank(token.getAccessToken())) {
-            throw new IllegalStateException("douyin sdk returned no client token");
+            throw new IllegalStateException("douyin sdk returned no access token");
         }
         return token.getAccessToken();
     }
