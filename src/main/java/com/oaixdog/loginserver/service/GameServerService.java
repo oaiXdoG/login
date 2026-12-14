@@ -34,15 +34,11 @@ public class GameServerService implements InitializingBean {
 
     @Override
     public void afterPropertiesSet() {
-        try {
-            for (GameServer gameServer : gameServerMapper.selectList(null)) {
-                gameServerCache.put(gameServer.getServerId(), gameServer);
-                gameServerIdCache.put(gameServer.getId(), gameServer);
-            }
-            log.info("preloaded game_server, count={}", gameServerCache.size());
-        } catch (RuntimeException exception) {
-            log.warn("failed to preload game_server, will load on demand", exception);
+        for (GameServer gameServer : gameServerMapper.selectList(null)) {
+            gameServerCache.put(gameServer.getServerId(), gameServer);
+            gameServerIdCache.put(gameServer.getId(), gameServer);
         }
+        log.info("preloaded game_server, count={}", gameServerCache.size());
     }
 
     public GameServer findServer(int platform, int serverType) {

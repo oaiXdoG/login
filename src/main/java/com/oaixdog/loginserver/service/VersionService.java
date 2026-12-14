@@ -36,16 +36,12 @@ public class VersionService implements InitializingBean {
 
     @Override
     public void afterPropertiesSet() {
-        try {
-            List<GameVersion> gameVersions = gameVersionMapper.selectList(null);
-            for (GameVersion gameVersion : gameVersions) {
-                gameVersionCache.put(gameVersion.getPlatformId(), gameVersion);
-                gameVersionIdCache.put(gameVersion.getId(), gameVersion);
-            }
-            log.info("preloaded game_version, count={}", gameVersionCache.size());
-        } catch (RuntimeException exception) {
-            log.warn("failed to preload game_version, will load on demand", exception);
+        List<GameVersion> gameVersions = gameVersionMapper.selectList(null);
+        for (GameVersion gameVersion : gameVersions) {
+            gameVersionCache.put(gameVersion.getPlatformId(), gameVersion);
+            gameVersionIdCache.put(gameVersion.getId(), gameVersion);
         }
+        log.info("preloaded game_version, count={}", gameVersionCache.size());
     }
 
     public GameVersion getGameVersion(int platformId) {

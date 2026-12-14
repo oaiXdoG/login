@@ -88,9 +88,6 @@ public class AdminPlatformController {
             if (platform.getId() <= 0) {
                 throw new BusinessException("id is required");
             }
-            if (platform.getPlatformId() < 0) {
-                throw new BusinessException("platformId must be >= 0");
-            }
             if (StringUtils.isBlank(platform.getPlatform())) {
                 throw new BusinessException("platform name is required");
             }

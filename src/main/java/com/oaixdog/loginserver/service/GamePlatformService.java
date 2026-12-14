@@ -28,16 +28,12 @@ public class GamePlatformService implements InitializingBean {
 
     @Override
     public void afterPropertiesSet() {
-        try {
-            List<GamePlatform> gamePlatforms = gamePlatformMapper.selectList(null);
-            for (GamePlatform gamePlatform : gamePlatforms) {
-                platformMap.put(gamePlatform.getPlatformId(), gamePlatform);
-                platformIdMap.put(gamePlatform.getId(), gamePlatform);
-            }
-            log.info("preloaded game_platform, count={}", platformMap.size());
-        } catch (RuntimeException exception) {
-            log.warn("failed to preloaded game_platform, will load on demand", exception);
+        List<GamePlatform> gamePlatforms = gamePlatformMapper.selectList(null);
+        for (GamePlatform gamePlatform : gamePlatforms) {
+            platformMap.put(gamePlatform.getPlatformId(), gamePlatform);
+            platformIdMap.put(gamePlatform.getId(), gamePlatform);
         }
+        log.info("preloaded game_platform, count={}", platformMap.size());
     }
 
     public boolean invalidPlatformId(int id) {
@@ -67,8 +63,8 @@ public class GamePlatformService implements InitializingBean {
         if (exist == null) {
             throw new BusinessException("game platform not found, id=" + gamePlatform.getId());
         }
+        gamePlatform.setPlatformId(exist.getPlatformId());
         gamePlatformMapper.updateById(gamePlatform);
-        platformMap.remove(exist.getPlatformId());
         platformMap.put(gamePlatform.getPlatformId(), gamePlatform);
         platformIdMap.put(gamePlatform.getId(), gamePlatform);
     }
