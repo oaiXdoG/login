@@ -8,10 +8,10 @@ import com.oaixdog.loginserver.protocol.LoginResponse;
 import com.oaixdog.loginserver.service.GamePlatformService;
 import com.oaixdog.loginserver.service.LoginService;
 import com.oaixdog.loginserver.service.VersionService;
+import com.oaixdog.loginserver.util.ClientIpUtils;
 import com.zfoo.net.anno.PacketReceiver;
 import com.zfoo.net.router.attachment.HttpAttachment;
 import com.zfoo.net.session.Session;
-import com.zfoo.net.util.SessionUtils;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -33,7 +33,7 @@ public class LoginController {
     @PacketReceiver
     public void atLoginRequest(Session session, LoginRequest request, HttpAttachment attachment) {
         try {
-            String loginIp = SessionUtils.toIp(session);
+            String loginIp = ClientIpUtils.getClientIp(session, attachment);
             int platform = request.getPlatform();
             String token = request.getToken();
             String clientVersion = request.getClientVersion();
