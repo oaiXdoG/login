@@ -8,14 +8,10 @@ import com.oaixdog.loginserver.protocol.VersionRequest;
 import com.oaixdog.loginserver.protocol.VersionResponse;
 import com.oaixdog.loginserver.service.ClientPatchService;
 import com.oaixdog.loginserver.service.GamePlatformService;
-import com.oaixdog.loginserver.service.LoginService;
 import com.oaixdog.loginserver.service.VersionService;
-import com.zfoo.net.NetContext;
 import com.zfoo.net.anno.PacketReceiver;
 import com.zfoo.net.router.attachment.HttpAttachment;
 import com.zfoo.net.session.Session;
-import com.zfoo.net.util.SessionUtils;
-import com.zfoo.protocol.util.StringUtils;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -28,14 +24,11 @@ public class VersionController {
 
     private static final Logger log = LoggerFactory.getLogger(VersionController.class);
 
-    private final LoginService loginService;
-
     private final VersionService versionService;
 
     private final ClientPatchService clientPatchService;
 
     private final GamePlatformService gamePlatformService;
-
 
     @PacketReceiver
     public void atVersionRequest(Session session, VersionRequest request, HttpAttachment attachment) {
@@ -63,41 +56,37 @@ public class VersionController {
                 ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder().build());
                 return;
             }
-
             //校验客户端版本，客户端版本超前直接异常报错，小于就是需要更新，客户端版本是需要去平台重新下包
             int checkResult = versionService.compareVersions(clientVersion, gameVersion.getClientVersion());
             if (checkResult > 0) {
                 throw new BusinessException("invalid request parms");
             }
-
             if (checkResult < 0) {
                 ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder().needClientUpdate(true).build());
                 return;
             }
-
-
             //获取对平台的应客户端版本的补丁信息,对比
             String serverResourceVersion = gameVersion.getResourceVersion();
             boolean whiteIp = false;
             //ip 在白名单：有灰度补丁就拿灰度补丁，否则拿全量补丁
             ClientPatch patch = clientPatchService.getClientPatch(platform, clientVersion, whiteIp);
-            if (patch != null && versionService.compareVersions(serverResourceVersion, patch.getResourceVersion()) < 0) {
-                serverResourceVersion = patch.getResourceVersion();
-            } else {
-                patch = null;
+            if (patch != null) {
+                VersionResponse versionResponse = VersionResponse.builder()
+                        .patchUrl(patch.getUrl())
+                        .patchSha256(patch.getSha256())
+                        .patchSize(patch.getSize())
+                        .build();
+                if (versionService.compareVersions(patch.getResourceVersion(), serverResourceVersion) > 0
+                        && versionService.compareVersions(patch.getResourceVersion(), resourceVersion) > 0) {
+                    ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", versionResponse);
+                    return;
+                }
+                if (versionService.compareVersions(serverResourceVersion, resourceVersion) > 0) {
+                    ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", versionResponse);
+                    return;
+                }
             }
-
-            if (patch == null || versionService.compareVersions(resourceVersion, serverResourceVersion) >= 0) {
-                ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder().build());
-                return;
-            }
-
-            VersionResponse versionResponse = VersionResponse.builder()
-                    .patchUrl(patch.getUrl())
-                    .patchSha256(patch.getSha256())
-                    .patchSize(patch.getSize())
-                    .build();
-            ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", versionResponse);
+            ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder().build());
         } catch (BusinessException exception) {
             log.warn("version rejected: {}", exception.getMessage());
             ApiResponse.send(session, attachment, HttpResponseStatus.OK, exception.getCode(), exception.getMessage(), null);

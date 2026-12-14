@@ -3,7 +3,6 @@ package com.oaixdog.loginserver.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.mapper.GameServerMapper;
-import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -111,18 +110,21 @@ public class GameServerService implements InitializingBean {
     /**
      * The server of the platform and group (online / review), or null when there is none. With several rows the smallest server_id wins.
      */
-    public GameServer findServer(String platform, String serverGroup) {
-        GameServer found = findInCache(platform, serverGroup);
-        if (found != null) {
-            return found;
+    public GameServer findServer(int platform, int serverType) {
+        GameServer gameServer = null;
+        for (GameServer server : gameServerCache.values()) {
+            if (server.getPlatform() != platform) {
+                continue;
+            }
+
+            if (server.getServerType() != serverType) {
+                continue;
+            }
+
+            gameServer = server;
+            break;
         }
-        List<GameServer> rows = gameServerMapper.selectList(Wrappers.<GameServer>lambdaQuery()
-                .eq(GameServer::getPlatform, platform)
-                .eq(GameServer::getServerGroup, serverGroup));
-        for (GameServer row : rows) {
-            gameServerCache.putIfAbsent(row.getServerId(), row);
-        }
-        return findInCache(platform, serverGroup);
+        return gameServer;
     }
 
     /**
@@ -144,15 +146,5 @@ public class GameServerService implements InitializingBean {
         return value == null ? "" : value.trim();
     }
 
-    private GameServer findInCache(String platform, String serverGroup) {
-        GameServer found = null;
-        for (GameServer gameServer : gameServerCache.values()) {
-            if (platform.equals(VersionService.normalizePlatform(gameServer.getPlatform()))
-                    && serverGroup.equals(gameServer.getServerGroup())
-                    && (found == null || gameServer.getServerId() < found.getServerId())) {
-                found = gameServer;
-            }
-        }
-        return found;
-    }
+
 }

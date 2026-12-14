@@ -1,6 +1,7 @@
 package com.oaixdog.loginserver.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.oaixdog.loginserver.constants.PatchStatus;
 import com.oaixdog.loginserver.entity.ClientPatch;
 import com.oaixdog.loginserver.mapper.ClientPatchMapper;
 import lombok.RequiredArgsConstructor;
@@ -47,10 +48,10 @@ public class ClientPatchService implements InitializingBean {
             if (!patch.getClientVersion().equals(clientVersion)) {
                 continue;
             }
-            if (whiteIp && patch.getStatus() == ClientPatch.STATUS_GRAY) {
+            if (whiteIp && patch.getStatus() == PatchStatus.Gray) {
                 return patch;
             }
-            if (patch.getStatus() == ClientPatch.STATUS_FULL) {
+            if (patch.getStatus() == PatchStatus.Full) {
                 fullPatch = patch;
             }
         }

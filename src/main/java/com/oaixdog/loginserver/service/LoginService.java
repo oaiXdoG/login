@@ -1,13 +1,15 @@
 package com.oaixdog.loginserver.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.config.ApplicationProperties;
+import com.oaixdog.loginserver.constants.Platform;
+import com.oaixdog.loginserver.constants.ServerType;
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.GameServerMapper;
 import com.oaixdog.loginserver.mapper.LoginUserMapper;
-import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.oaixdog.loginserver.pojo.LoginTicketData;
 import com.oaixdog.loginserver.pojo.douyin.DouyinLiveRoomInfo;
 import com.oaixdog.loginserver.protocol.LoginResponse;
@@ -42,13 +44,13 @@ public class LoginService {
 
     private final RedisService redisService;
 
-    public LoginResponse login(GamePlatform gamePlatform, String account, String token, String clientVersion, String resourceVersion, String loginIp, boolean review) {
+    public LoginResponse login(int platform, String account, String token, String clientVersion, String resourceVersion, String loginIp, boolean review) {
         String openId = null;
         String roomId = "";
         String nickname = "";
         String avatarUrl = "";
-        switch (gamePlatform) {
-            case DOUYIN:
+        switch (platform) {
+            case Platform.Douyin:
                 DouyinLiveRoomInfo liveRoomInfo = douyinService.getLiveRoomInfo(token);
                 openId = liveRoomInfo.anchorOpenId();
                 roomId = String.valueOf(liveRoomInfo.roomId());
@@ -56,7 +58,7 @@ public class LoginService {
                 avatarUrl = liveRoomInfo.avatarUrl() == null ? "" : liveRoomInfo.avatarUrl();
                 account = null;
                 break;
-            case LOCAL:
+            case Platform.Local:
                 if (StringUtils.isBlank(account)) {
                     throw new BusinessException("local login account is required");
                 }
@@ -66,14 +68,14 @@ public class LoginService {
                 break;
         }
         LoginUser loginUser = loginUserMapper.selectOne(
-                new QueryWrapper<LoginUser>()
-                        .eq("platform", gamePlatform.getCode())
-                        .eq("anchor_open_id", openId)
+                Wrappers.lambdaQuery(LoginUser.class)
+                        .eq(LoginUser::getPlatform, platform)
+                        .eq(LoginUser::getAnchorOpenId, openId)
         );
 
         if (loginUser == null) {
             loginUser = new LoginUser();
-            loginUser.setPlatform(gamePlatform.getCode());
+            loginUser.setPlatform(platform);
             loginUser.setAccount(account);
             loginUser.setAnchorOpenId(openId);
             loginUser.setNickname(nickname);
@@ -86,23 +88,22 @@ public class LoginService {
 
         GameServer server = loginUser.getServerId() == null ? null : gameServerService.getGameServer(loginUser.getServerId());
         if (server == null) {
-            server = gameServerService.findServer(gamePlatform.getCode(), GameServer.GROUP_ONLINE);
+            server = gameServerService.findServer(platform, ServerType.Online);
         }
-
         if (review) {
-            server = gameServerService.findServer(gamePlatform.getCode(), GameServer.GROUP_REVIEW);
+            server = gameServerService.findServer(platform, ServerType.Review);
         }
 
         if (server == null) {
-            log.warn("no game server, platform={}, review={}, userServerId={}", gamePlatform.getCode(), review, loginUser.getServerId());
+            log.warn("no game server, platform={}, review={}, userServerId={}", platform, review, loginUser.getServerId());
             throw new BusinessException(BusinessException.NO_AVAILABLE_SERVER, "server is under maintenance");
         }
 
-        switch (gamePlatform) {
-            case DOUYIN:
+        switch (platform) {
+            case Platform.Douyin:
                 douyinService.startLiveDataTasks(roomId);
                 break;
-            case LOCAL:
+            case Platform.Local:
                 break;
         }
 
@@ -124,7 +125,7 @@ public class LoginService {
         }
 
         log.info("login success, userId={}, platform={}, openId={}, roomId={}, serverId={}, host={}, port={}, review={}, clientVersion={}, resourceVersion={}, ip={}",
-                loginUser.getId(), gamePlatform.getCode(), openId, roomId, server.getServerId(), server.getHost(), server.getPort(), review, clientVersion, resourceVersion, loginIp);
+                loginUser.getId(), platform, openId, roomId, server.getServerId(), server.getHost(), server.getPort(), review, clientVersion, resourceVersion, loginIp);
         return LoginResponse.valueOf(loginTicket, server.getHost(), server.getPort());
     }
 }

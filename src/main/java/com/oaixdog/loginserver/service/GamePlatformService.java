@@ -1,7 +1,6 @@
 package com.oaixdog.loginserver.service;
 
 import com.oaixdog.loginserver.entity.GamePlatform;
-import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.mapper.GamePlatformMapper;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;

@@ -1,7 +1,5 @@
 package com.oaixdog.loginserver.controller;
 
-import com.oaixdog.loginserver.entity.GamePatch;
-import com.oaixdog.loginserver.entity.GamePatchGray;
 import com.oaixdog.loginserver.entity.GameServer;
 import com.oaixdog.loginserver.entity.GameVersion;
 import com.oaixdog.loginserver.entity.LoginUser;
@@ -9,7 +7,6 @@ import com.oaixdog.loginserver.service.GameServerService;
 import com.oaixdog.loginserver.service.GameUserService;
 import com.oaixdog.loginserver.service.PatchGrayService;
 import com.oaixdog.loginserver.service.VersionService;
-import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.oaixdog.protocol.login.GamePatchAdd;
 import com.oaixdog.protocol.login.GamePatchGrayAdd;
 import com.oaixdog.protocol.login.GamePatchGrayInfo;

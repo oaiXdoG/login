@@ -1,14 +1,14 @@
 package com.oaixdog.loginserver.controller;
 
+import com.oaixdog.loginserver.constants.Platform;
 import com.oaixdog.loginserver.entity.GameVersion;
 import com.oaixdog.loginserver.exception.BusinessException;
-import com.oaixdog.loginserver.pojo.GamePlatform;
 import com.oaixdog.loginserver.protocol.ApiResponse;
 import com.oaixdog.loginserver.protocol.LoginRequest;
 import com.oaixdog.loginserver.protocol.LoginResponse;
+import com.oaixdog.loginserver.service.GamePlatformService;
 import com.oaixdog.loginserver.service.LoginService;
 import com.oaixdog.loginserver.service.VersionService;
-import com.zfoo.net.NetContext;
 import com.zfoo.net.anno.PacketReceiver;
 import com.zfoo.net.router.attachment.HttpAttachment;
 import com.zfoo.net.session.Session;
@@ -30,24 +30,20 @@ public class LoginController {
 
     private final VersionService versionService;
 
+    private final GamePlatformService gamePlatformService;
 
     @PacketReceiver
     public void atLoginRequest(Session session, LoginRequest request, HttpAttachment attachment) {
         try {
             String loginIp = SessionUtils.toIp(session);
             String account = request.getAccount();
-            String platform = request.getPlatform();
+            int platform = request.getPlatform();
             String token = request.getToken();
             String clientVersion = request.getClientVersion().trim();
             String resourceVersion = request.getResourceVersion().trim();
 
-            if (StringUtils.isBlank(platform)) {
-                throw new BusinessException("login platform is required");
-            }
-
-            GamePlatform gamePlatform = GamePlatform.of(platform);
-            if (gamePlatform == null) {
-                throw new BusinessException("unsupported login platform " + platform.trim());
+            if (gamePlatformService.invalidPlatformId(platform)) {
+                throw new BusinessException("unsupported login platform " + platform);
             }
 
             if (StringUtils.isBlank(clientVersion) || versionService.versionInvalid(clientVersion)) {
@@ -59,10 +55,10 @@ public class LoginController {
             }
 
             boolean review = false;
-            if (gamePlatform != GamePlatform.LOCAL) {
-                GameVersion gameVersion = versionService.getGameVersion(gamePlatform.getCode());
+            if (platform != Platform.Local) {
+                GameVersion gameVersion = versionService.getGameVersion(platform);
                 if (gameVersion == null) {
-                    throw new IllegalStateException("server version is not configured, platform=" + gamePlatform.getCode());
+                    throw new IllegalStateException("server version is not configured, platform=" + platform);
                 }
 
                 String serverClientVersion = gameVersion.getClientVersion();
@@ -80,17 +76,14 @@ public class LoginController {
             //白名单模块
             //ip是否在白名单
             //账号是否在白名单
-            LoginResponse data = loginService.login(gamePlatform, account, token, clientVersion, resourceVersion, loginIp, review);
-            attachment.setHttpResponseStatus(HttpResponseStatus.OK);
-            NetContext.getRouter().send(session, ApiResponse.success(data), attachment);
+            LoginResponse data = loginService.login(platform, account, token, clientVersion, resourceVersion, loginIp, review);
+            ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", data);
         } catch (BusinessException exception) {
             log.warn("login rejected: {}", exception.getMessage());
-            attachment.setHttpResponseStatus(HttpResponseStatus.OK);
-            NetContext.getRouter().send(session, ApiResponse.businessError(exception.getCode(), exception.getMessage()), attachment);
+            ApiResponse.send(session, attachment, HttpResponseStatus.OK, exception.getCode(), exception.getMessage(), null);
         } catch (Exception e) {
             log.error("login request failed", e);
-            attachment.setHttpResponseStatus(HttpResponseStatus.INTERNAL_SERVER_ERROR);
-            NetContext.getRouter().send(session, ApiResponse.systemError(HttpResponseStatus.INTERNAL_SERVER_ERROR.code(), "internal server error"), attachment);
+            ApiResponse.send(session, attachment, HttpResponseStatus.INTERNAL_SERVER_ERROR, HttpResponseStatus.INTERNAL_SERVER_ERROR.code(), "internal server error", null);
         }
     }
 }

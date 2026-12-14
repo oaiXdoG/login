@@ -9,7 +9,7 @@ import lombok.Setter;
 @Protocol(id = 2000)
 public class LoginRequest {
 
-    private String platform;
+    private int platform;
     private String account;
     private String token;
     private String clientVersion;
