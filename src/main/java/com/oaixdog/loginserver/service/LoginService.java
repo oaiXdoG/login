@@ -32,8 +32,6 @@ public class LoginService {
 
     private final ApplicationProperties properties;
 
-    private final GameServerMapper gameServerMapper;
-
     private final LoginUserMapper loginUserMapper;
 
     private final DouyinService douyinService;
@@ -56,7 +54,6 @@ public class LoginService {
                 roomId = String.valueOf(liveRoomInfo.roomId());
                 nickname = liveRoomInfo.nickName() == null ? "" : liveRoomInfo.nickName();
                 avatarUrl = liveRoomInfo.avatarUrl() == null ? "" : liveRoomInfo.avatarUrl();
-                account = null;
                 break;
             case Platform.Local:
                 if (StringUtils.isBlank(account)) {
@@ -76,7 +73,6 @@ public class LoginService {
         if (loginUser == null) {
             loginUser = new LoginUser();
             loginUser.setPlatform(platform);
-            loginUser.setAccount(account);
             loginUser.setAnchorOpenId(openId);
             loginUser.setNickname(nickname);
             loginUser.setAvatarUrl(avatarUrl);

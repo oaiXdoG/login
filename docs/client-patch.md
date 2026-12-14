@@ -20,7 +20,7 @@
 
 ```sql
 CREATE TABLE client_patch (
-    id BIGSERIAL PRIMARY KEY,
+    id SERIAL PRIMARY KEY,
     platform_id INTEGER NOT NULL,
     client_version VARCHAR(64) NOT NULL,
     resource_version VARCHAR(64) NOT NULL,

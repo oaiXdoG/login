@@ -49,7 +49,6 @@ public class VersionService implements InitializingBean {
 
 
     public int compareVersions(String clientVersion, String serverVersion) {
-        // A blank version is lower than any version; two blank versions are equal.
         if (StringUtils.isBlank(clientVersion) || StringUtils.isBlank(serverVersion)) {
             return Boolean.compare(StringUtils.isNotBlank(clientVersion), StringUtils.isNotBlank(serverVersion));
         }
@@ -75,13 +74,4 @@ public class VersionService implements InitializingBean {
         return !VERSION_PATTERN.matcher(version.trim()).matches();
     }
 
-    /**
-     * @param platform normalized platform
-     * @param patchUrl patch fields are set only when needResourceUpdate is true, otherwise empty / 0
-     * @param review   the platform's review build
-     */
-    public record VersionCheckResult(String platform, String serverClientVersion, String serverResourceVersion,
-                                     boolean needClientUpdate, boolean needResourceUpdate,
-                                     String patchUrl, String patchSha256, long patchSize, boolean review) {
-    }
 }

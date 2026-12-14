@@ -42,74 +42,6 @@ public class GameServerService implements InitializingBean {
         }
     }
 
-    public List<GameServer> listGameServers() {
-        List<GameServer> servers = new ArrayList<>(gameServerCache.values());
-        servers.sort(Comparator.comparing(GameServer::getServerId));
-        return servers;
-    }
-
-    /**
-     * Insert or replace the server with this serverId (from admin). DB first, then memory.
-     * sshHost, sshPort, sshUser, deployDir are only for admin operations and may be blank (not configured yet).
-     */
-    public synchronized void saveGameServer(int serverId, String serverGroup, String host, int port, String platform,
-                                            String sshHost, int sshPort, String sshUser, String deployDir) {
-        if (serverId <= 0) {
-            throw new IllegalArgumentException("serverId must be positive");
-        }
-        if (!GameServer.GROUP_ONLINE.equals(serverGroup) && !GameServer.GROUP_REVIEW.equals(serverGroup)) {
-            throw new IllegalArgumentException("serverGroup must be online or review");
-        }
-        if (StringUtils.isBlank(host)) {
-            throw new IllegalArgumentException("host is required");
-        }
-        if (port < 1 || port > 65535) {
-            throw new IllegalArgumentException("port is invalid");
-        }
-        if (StringUtils.isBlank(platform)) {
-            throw new IllegalArgumentException("platform is required");
-        }
-        if (GamePlatform.of(platform) == null) {
-            throw new IllegalArgumentException("unsupported platform " + platform.trim());
-        }
-        if (sshPort < 0 || sshPort > 65535) {
-            throw new IllegalArgumentException("ssh port is invalid");
-        }
-        OffsetDateTime now = OffsetDateTime.now();
-        GameServer gameServer = new GameServer();
-        gameServer.setServerId(serverId);
-        gameServer.setServerGroup(serverGroup);
-        gameServer.setHost(host.trim());
-        gameServer.setPort(port);
-        gameServer.setPlatform(VersionService.normalizePlatform(platform));
-        gameServer.setSshHost(trimToEmpty(sshHost));
-        gameServer.setSshPort(sshPort == 0 ? 22 : sshPort);
-        gameServer.setSshUser(trimToEmpty(sshUser));
-        gameServer.setDeployDir(trimToEmpty(deployDir));
-        gameServer.setUpdatedAt(now);
-        int updated = gameServerMapper.update(gameServer, Wrappers.<GameServer>lambdaUpdate().eq(GameServer::getServerId, serverId));
-        if (updated == 0) {
-            gameServer.setCreatedAt(now);
-            gameServerMapper.insert(gameServer);
-        }
-        GameServer saved = gameServerMapper.selectOne(Wrappers.<GameServer>lambdaQuery().eq(GameServer::getServerId, serverId));
-        gameServerCache.put(serverId, saved == null ? gameServer : saved);
-    }
-
-    /**
-     * Delete the server with this serverId (from admin). Fails when it does not exist.
-     */
-    public synchronized void removeGameServer(int serverId) {
-        int deleted = gameServerMapper.delete(Wrappers.<GameServer>lambdaQuery().eq(GameServer::getServerId, serverId));
-        gameServerCache.remove(serverId);
-        if (deleted == 0) {
-            throw new IllegalArgumentException("game server not found");
-        }
-    }
-
-    /**
-     * The server of the platform and group (online / review), or null when there is none. With several rows the smallest server_id wins.
-     */
     public GameServer findServer(int platform, int serverType) {
         GameServer gameServer = null;
         for (GameServer server : gameServerCache.values()) {
@@ -127,9 +59,6 @@ public class GameServerService implements InitializingBean {
         return gameServer;
     }
 
-    /**
-     * The server with this serverId, or null.
-     */
     public GameServer getGameServer(int serverId) {
         GameServer found = gameServerCache.get(serverId);
         if (found != null) {
@@ -141,10 +70,5 @@ public class GameServerService implements InitializingBean {
         }
         return found;
     }
-
-    private static String trimToEmpty(String value) {
-        return value == null ? "" : value.trim();
-    }
-
 
 }

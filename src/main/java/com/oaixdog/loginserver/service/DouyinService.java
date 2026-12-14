@@ -19,6 +19,8 @@ import com.zfoo.protocol.util.StringUtils;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
@@ -32,6 +34,8 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class DouyinService {
+
+    private static final Logger log = LoggerFactory.getLogger(DouyinService.class);
 
     private static final URI STOP_LIVE_DATA_TASK_URI = URI.create("https://webcast.bytedance.com/api/live_data/task/stop");
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(10);
@@ -75,7 +79,7 @@ public class DouyinService {
                 throw new IllegalStateException("room info response has no room");
             }
 
-            WebcastmateInfoResponseDataInfo info =response.getData().getInfo();
+            WebcastmateInfoResponseDataInfo info = response.getData().getInfo();
             if (info.getRoomId() == null || info.getRoomId() <= 0) {
                 throw new IllegalStateException("room info has no room id");
             }
@@ -91,7 +95,9 @@ public class DouyinService {
         }
     }
 
-    /** Starts the room's push tasks; on failure, attempts to stop all four before failing login. */
+    /**
+     * Starts the room's push tasks; on failure, attempts to stop all four before failing login.
+     */
     public void startLiveDataTasks(String roomId) {
         for (String messageType : LIVE_DATA_MESSAGE_TYPES) {
             RuntimeException startException = null;
