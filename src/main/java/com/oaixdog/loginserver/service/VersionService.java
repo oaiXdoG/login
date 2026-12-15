@@ -2,8 +2,11 @@ package com.oaixdog.loginserver.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.oaixdog.loginserver.constants.PatchStatus;
+import com.oaixdog.loginserver.entity.ClientPatch;
 import com.oaixdog.loginserver.entity.GameVersion;
 import com.oaixdog.loginserver.exception.BusinessException;
+import com.oaixdog.loginserver.mapper.ClientPatchMapper;
 import com.oaixdog.loginserver.mapper.GameVersionMapper;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +24,8 @@ public class VersionService {
     private static final Pattern VERSION_PATTERN = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+");
 
     private final GameVersionMapper gameVersionMapper;
+
+    private final ClientPatchMapper clientPatchMapper;
 
     public GameVersion getGameVersion(int platformId) {
         return gameVersionMapper.selectOne(Wrappers.lambdaQuery(GameVersion.class)
@@ -54,6 +59,16 @@ public class VersionService {
         GameVersion exist = gameVersionMapper.selectById(gameVersion.getId());
         if (exist == null) {
             throw new BusinessException("game version not found, id=" + gameVersion.getId());
+        }
+        // 资源版本不能低于这个客户端版本最近一次全量的补丁
+        ClientPatch lastFull = clientPatchMapper.selectOne(Wrappers.lambdaQuery(ClientPatch.class)
+                .eq(ClientPatch::getPlatformId, exist.getPlatformId())
+                .eq(ClientPatch::getClientVersion, gameVersion.getClientVersion())
+                .eq(ClientPatch::getStatus, PatchStatus.Full)
+                .orderByDesc(ClientPatch::getCreatedAt)
+                .last("LIMIT 1"));
+        if (lastFull != null && compareVersions(gameVersion.getResourceVersion(), lastFull.getResourceVersion()) < 0) {
+            throw new BusinessException("resourceVersion can not be lower than published patch " + lastFull.getResourceVersion());
         }
         gameVersion.setPlatformId(exist.getPlatformId());
         gameVersionMapper.update(null, Wrappers.lambdaUpdate(GameVersion.class)

@@ -95,6 +95,10 @@ public class AdminPatchController {
             if (!patch.getClientVersion().equals(gameVersion.getClientVersion())) {
                 throw new BusinessException("clientVersion does not match platform clientVersion " + gameVersion.getClientVersion());
             }
+            // 资源版本必须高于平台当前的资源版本，否则老玩家收不到
+            if (versionService.compareVersions(patch.getResourceVersion(), gameVersion.getResourceVersion()) <= 0) {
+                throw new BusinessException("resourceVersion must be higher than current " + gameVersion.getResourceVersion());
+            }
             if (StringUtils.isBlank(patch.getUrl())) {
                 throw new BusinessException("url is required");
             }

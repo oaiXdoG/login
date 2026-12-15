@@ -36,7 +36,7 @@ CREATE TABLE game_version (
     CONSTRAINT uk_game_version_platform_id UNIQUE (platform_id)
 );
 
--- Client resource patches, rules in docs/client-patch.md.
+-- 客户端资源补丁。同平台同时只有一个上传或灰度中的补丁，发全量后其他生效的全部废弃。
 -- active: true in effect, false discarded. status: 0 uploaded, 1 gray, 2 full (constants/PatchStatus).
 CREATE TABLE client_patch (
     id SERIAL PRIMARY KEY,

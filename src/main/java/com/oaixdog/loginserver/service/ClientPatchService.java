@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.oaixdog.loginserver.constants.PatchStatus;
 import com.oaixdog.loginserver.entity.ClientPatch;
+import com.oaixdog.loginserver.entity.GameVersion;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.ClientPatchMapper;
 import com.zfoo.protocol.util.StringUtils;
@@ -86,18 +87,25 @@ public class ClientPatchService {
         return clientPatchMapper.selectList(query);
     }
 
-    // 上传补丁：active=true，status=0；自动废弃同平台同客户端版本旧的上传补丁
+    // 上传补丁：active=true，status=0
     public void addPatch(ClientPatch patch) {
+        // 同平台还有上传或灰度中的补丁，不能再上传
+        ClientPatch unfinished = clientPatchMapper.selectOne(Wrappers.lambdaQuery(ClientPatch.class)
+                .eq(ClientPatch::getPlatformId, patch.getPlatformId())
+                .eq(ClientPatch::getActive, true)
+                .in(ClientPatch::getStatus, PatchStatus.Upload, PatchStatus.Gray)
+                .last("LIMIT 1"));
+        if (unfinished != null) {
+            throw new BusinessException("platform has an unfinished patch, id=" + unfinished.getId() + ", resourceVersion=" + unfinished.getResourceVersion());
+        }
+
         OffsetDateTime now = OffsetDateTime.now();
         patch.setId(null);
         patch.setActive(true);
         patch.setStatus(PatchStatus.Upload);
         patch.setCreatedAt(now);
         patch.setUpdatedAt(now);
-        transactionTemplate.executeWithoutResult(transaction -> {
-            discardSameStatus(patch.getPlatformId(), patch.getClientVersion(), PatchStatus.Upload, now);
-            clientPatchMapper.insert(patch);
-        });
+        clientPatchMapper.insert(patch);
     }
 
     // 修改补丁状态：1 灰度（0 -> 1），2 全量（1 -> 2，并同步更新 game_version.resource_version）
@@ -114,16 +122,20 @@ public class ClientPatchService {
             if (patch.getStatus() != PatchStatus.Gray) {
                 throw new BusinessException("only gray patch can move to full");
             }
-            if (versionService.getGameVersion(patch.getPlatformId()) == null) {
-                throw new BusinessException("platform version is missing, platformId=" + patch.getPlatformId());
-            }
         } else {
             throw new BusinessException("status is invalid: " + status);
+        }
+        GameVersion gameVersion = versionService.getGameVersion(patch.getPlatformId());
+        if (gameVersion == null) {
+            throw new BusinessException("platform version is missing, platformId=" + patch.getPlatformId());
+        }
+        // 补丁的客户端版本必须是当前线上版本
+        if (!patch.getClientVersion().equals(gameVersion.getClientVersion())) {
+            throw new BusinessException("clientVersion does not match platform clientVersion " + gameVersion.getClientVersion());
         }
 
         OffsetDateTime now = OffsetDateTime.now();
         transactionTemplate.executeWithoutResult(transaction -> {
-            discardSameStatus(patch.getPlatformId(), patch.getClientVersion(), status, now);
             // 带上原来的状态做条件，两个人同时操作只有一个成功
             int rows = clientPatchMapper.update(null, Wrappers.lambdaUpdate(ClientPatch.class)
                     .eq(ClientPatch::getId, id)
@@ -135,6 +147,13 @@ public class ClientPatchService {
                 throw new BusinessException("patch has been changed, id=" + id);
             }
             if (status == PatchStatus.Full) {
+                // 全量后这个平台只留当前补丁，其他生效的全部废弃
+                clientPatchMapper.update(null, Wrappers.lambdaUpdate(ClientPatch.class)
+                        .eq(ClientPatch::getPlatformId, patch.getPlatformId())
+                        .ne(ClientPatch::getId, id)
+                        .eq(ClientPatch::getActive, true)
+                        .set(ClientPatch::getActive, false)
+                        .set(ClientPatch::getUpdatedAt, now));
                 versionService.updateResourceVersion(patch.getPlatformId(), patch.getResourceVersion());
             }
         });
@@ -150,15 +169,5 @@ public class ClientPatchService {
         if (rows == 0) {
             throw new BusinessException("patch not found or inactive, id=" + id);
         }
-    }
-
-    private void discardSameStatus(int platformId, String clientVersion, int status, OffsetDateTime now) {
-        clientPatchMapper.update(null, Wrappers.lambdaUpdate(ClientPatch.class)
-                .eq(ClientPatch::getPlatformId, platformId)
-                .eq(ClientPatch::getClientVersion, clientVersion)
-                .eq(ClientPatch::getStatus, status)
-                .eq(ClientPatch::getActive, true)
-                .set(ClientPatch::getActive, false)
-                .set(ClientPatch::getUpdatedAt, now));
     }
 }
