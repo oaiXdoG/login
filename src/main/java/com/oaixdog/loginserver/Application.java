@@ -24,38 +24,36 @@ public class Application {
     private static final Logger log = LoggerFactory.getLogger(Application.class);
 
     public static void main(String[] args) {
-        ClassPathXmlApplicationContext context;
         try {
-            context = new ClassPathXmlApplicationContext("config.xml");
-        } catch (RuntimeException e) {
-            // event definitions load after net opens the port; on failure the net threads are still running and the process must exit
-            log.error("startup failed", e);
-            System.exit(1);
-            return;
-        }
-        context.registerShutdownHook();
+            ClassPathXmlApplicationContext context = new ClassPathXmlApplicationContext("config.xml");
+            context.registerShutdownHook();
 
-        ApplicationProperties properties = context.getBean(ApplicationProperties.class);
+            ApplicationProperties properties = context.getBean(ApplicationProperties.class);
 
-        Function<FullHttpRequest, DecodedPacketInfo> requestResolver = rawRequest -> {
-            HttpAttachment attachment = HttpAttachment.valueOf(rawRequest, HttpResponseStatus.OK);
-            // 不设置的话所有请求都走同一个线程
-            attachment.setTaskExecutorHash(ThreadLocalRandom.current().nextInt());
-            QueryStringDecoder uri = new QueryStringDecoder(rawRequest.uri());
-            String route = rawRequest.method().name() + " " + uri.path();
+            Function<FullHttpRequest, DecodedPacketInfo> requestResolver = rawRequest -> {
+                HttpAttachment attachment = HttpAttachment.valueOf(rawRequest, HttpResponseStatus.OK);
+                // 不设置的话所有请求都走同一个线程
+                attachment.setTaskExecutorHash(ThreadLocalRandom.current().nextInt());
+                QueryStringDecoder uri = new QueryStringDecoder(rawRequest.uri());
+                String route = rawRequest.method().name() + " " + uri.path();
 
-            Object request = switch (route) {
-                case "POST /api/login" -> parseJsonBody(rawRequest, LoginRequest.class);
-                case "POST /api/version" -> parseJsonBody(rawRequest, VersionRequest.class);
-                default -> new RuntimeException("Unknown route: " + route);
+                Object request = switch (route) {
+                    case "POST /api/login" -> parseJsonBody(rawRequest, LoginRequest.class);
+                    case "POST /api/version" -> parseJsonBody(rawRequest, VersionRequest.class);
+                    default -> new RuntimeException("Unknown route: " + route);
+                };
+
+                return DecodedPacketInfo.valueOf(request, attachment);
             };
 
-            return DecodedPacketInfo.valueOf(request, attachment);
-        };
+            HttpServer server = new HttpServer(HostAndPort.valueOf(properties.getHost(), properties.getPort()), requestResolver);
 
-        HttpServer server = new HttpServer(HostAndPort.valueOf(properties.getHost(), properties.getPort()), requestResolver);
-
-        server.start();
+            server.start();
+        } catch (Exception e) {
+            // 启动失败时框架线程可能已经在跑，必须主动退出进程
+            log.error("startup failed", e);
+            System.exit(1);
+        }
         ThreadUtils.sleep(Long.MAX_VALUE);
     }
 
