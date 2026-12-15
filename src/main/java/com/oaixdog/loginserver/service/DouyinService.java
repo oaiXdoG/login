@@ -3,12 +3,12 @@ package com.oaixdog.loginserver.service;
 import com.douyin.openapi.client.Client;
 import com.douyin.openapi.client.models.TaskStartRequest;
 import com.douyin.openapi.client.models.TaskStartResponse;
+import com.douyin.openapi.client.models.V2TokenRequest;
+import com.douyin.openapi.client.models.V2TokenResponse;
 import com.douyin.openapi.client.models.WebcastmateInfoRequest;
 import com.douyin.openapi.client.models.WebcastmateInfoResponse;
 import com.douyin.openapi.client.models.WebcastmateInfoResponseDataInfo;
-import com.douyin.openapi.credential.Credential;
 import com.douyin.openapi.credential.models.Config;
-import com.douyin.openapi.credential.models.Token;
 import com.oaixdog.loginserver.config.ApplicationProperties;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.pojo.douyin.DouyinLiveDataTaskRequest;
@@ -36,15 +36,17 @@ public class DouyinService {
 
     private static final Logger log = LoggerFactory.getLogger(DouyinService.class);
 
+    private static final String ACCESS_TOKEN_KEY = "douyin:access_token:";
     private static final URI STOP_LIVE_DATA_TASK_URI = URI.create("https://webcast.bytedance.com/api/live_data/task/stop");
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(10);
     private static final int LIVE_DATA_TASK_RETRY_TIMES = 3;
-    private static final List<String> LIVE_DATA_MESSAGE_TYPES = List.of("live_comment", "live_gift", "live_like", "live_fansclub");
+    private static final List<String> LIVE_DATA_MESSAGE_TYPES = List.of("live_comment", "live_gift", "live_like");
 
     private final ApplicationProperties properties;
 
+    private final RedisService redisService;
+
     private Client client;
-    private Credential credential;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT).build();
 
     @PostConstruct
@@ -55,7 +57,6 @@ public class DouyinService {
             config.setClientSecret(properties.getDouyinAppSecret());
 
             client = new Client(config);
-            credential = new Credential(config);
         } catch (Exception exception) {
             throw new IllegalStateException("failed to initialize douyin sdk", exception);
         }
@@ -173,12 +174,28 @@ public class DouyinService {
         }
     }
 
+    // token 存 redis，多个登录服节点共用
     private String getAccessToken() throws Exception {
-        Token token = credential.getAccessToken();
-        if (token == null || StringUtils.isBlank(token.getAccessToken())) {
+        String tokenKey = ACCESS_TOKEN_KEY + properties.getDouyinAppId();
+        String token = redisService.get(tokenKey);
+        if (StringUtils.isNotBlank(token)) {
+            return token;
+        }
+
+        V2TokenRequest request = new V2TokenRequest();
+        request.setAppid(properties.getDouyinAppId());
+        request.setSecret(properties.getDouyinAppSecret());
+        request.setGrantType("client_credential");
+
+        V2TokenResponse response = client.V2Token(request);
+        if (response.getData() == null || StringUtils.isBlank(response.getData().getAccessToken())) {
             throw new IllegalStateException("douyin sdk returned no access token");
         }
-        return token.getAccessToken();
+        log.info("douyin access token refreshed, expiresIn={}", response.getData().getExpiresIn());
+
+        // 比抖音提前 5 分钟失效
+        redisService.set(tokenKey, response.getData().getAccessToken(), Duration.ofSeconds(response.getData().getExpiresIn() - 300));
+        return response.getData().getAccessToken();
     }
 
     private IllegalStateException taskFailure(String action, Number errorNo, String errorMessage) {
