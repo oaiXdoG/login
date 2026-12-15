@@ -66,25 +66,17 @@ public class VersionController {
                 return;
             }
             //获取对平台的应客户端版本的补丁信息,对比
-            String serverResourceVersion = gameVersion.getResourceVersion();
             boolean whiteIp = false;
             //ip 在白名单：有灰度补丁就拿灰度补丁，否则拿全量补丁
             ClientPatch patch = clientPatchService.getClientPatch(platform, clientVersion, whiteIp);
-            if (patch != null) {
-                VersionResponse versionResponse = VersionResponse.builder()
+            //客户端资源版本低于补丁才下发
+            if (patch != null && versionService.compareVersions(patch.getResourceVersion(), resourceVersion) > 0) {
+                ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder()
                         .patchUrl(patch.getUrl())
                         .patchSha256(patch.getSha256())
                         .patchSize(patch.getSize())
-                        .build();
-                if (versionService.compareVersions(patch.getResourceVersion(), serverResourceVersion) > 0
-                        && versionService.compareVersions(patch.getResourceVersion(), resourceVersion) > 0) {
-                    ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", versionResponse);
-                    return;
-                }
-                if (versionService.compareVersions(serverResourceVersion, resourceVersion) > 0) {
-                    ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", versionResponse);
-                    return;
-                }
+                        .build());
+                return;
             }
             ApiResponse.send(session, attachment, HttpResponseStatus.OK, 0, "success", VersionResponse.builder().build());
         } catch (BusinessException exception) {
