@@ -12,6 +12,7 @@ import com.oaixdog.loginserver.mapper.LoginUserMapper;
 import com.oaixdog.loginserver.pojo.LoginTicketData;
 import com.oaixdog.loginserver.pojo.douyin.DouyinLiveRoomInfo;
 import com.oaixdog.loginserver.protocol.LoginResponse;
+import com.oaixdog.protocol.constants.RedisKey;
 import com.zfoo.protocol.util.JsonUtils;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
@@ -25,9 +26,6 @@ import java.time.OffsetDateTime;
 @Service
 @RequiredArgsConstructor
 public class LoginService {
-
-    // 直播间 id -> 游戏服 server_id，回调服按这个 key 把抖音回调转给对应的游戏服
-    private static final String ROOM_SERVER_KEY = "room:server:";
 
     private final ApplicationProperties properties;
 
@@ -121,7 +119,7 @@ public class LoginService {
         LoginTicketData ticketData = LoginTicketData.valueOf(loginUser.getId(), loginUser.getAnchorOpenId(), roomId, expireAt);
         String loginTicket = loginTicketService.encrypt(JsonUtils.object2String(ticketData));
 
-        redisService.set(ROOM_SERVER_KEY + roomId, String.valueOf(server.getServerId()), Duration.ofSeconds(properties.getTicketExpireSeconds()));
+        redisService.set(RedisKey.ROOM_SERVER_KEY + roomId, String.valueOf(server.getServerId()), Duration.ofSeconds(properties.getTicketExpireSeconds()));
 
         log.info("login success, userId={}, platform={}, openId={}, roomId={}, serverId={}, host={}, port={}, clientVersion={}, resourceVersion={}, ip={}",
                 loginUser.getId(), platform, openId, roomId, server.getServerId(), server.getHost(), server.getPort(), clientVersion, resourceVersion, loginIp);
