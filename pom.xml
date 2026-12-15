@@ -97,7 +97,7 @@
 
     <!--
         Artifacts under target/login after mvn install:
-        bin/app.sh     start, stop, deploy, rollback (source is bin/)
+        bin/           start.sh, stop.sh, restart.sh, status.sh (source is bin/)
         conf/          config files
         lib/login.jar    application jar
         lib/extra/     dependency jars
@@ -174,7 +174,7 @@
                         </configuration>
                     </execution>
                     <execution>
-                        <!-- bin/app.sh: start, stop, deploy, rollback. Shipped with the package, same as conf. -->
+                        <!-- start.sh, stop.sh, restart.sh, status.sh. Shipped with the package, same as conf. -->
                         <id>copy-bin</id>
                         <phase>package</phase>
                         <goals>
