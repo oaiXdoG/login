@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.support.ClassPathXmlApplicationContext;
 
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 
 public class Application {
@@ -38,6 +39,8 @@ public class Application {
 
         Function<FullHttpRequest, DecodedPacketInfo> requestResolver = rawRequest -> {
             HttpAttachment attachment = HttpAttachment.valueOf(rawRequest, HttpResponseStatus.OK);
+            // 不设置的话所有请求都走同一个线程
+            attachment.setTaskExecutorHash(ThreadLocalRandom.current().nextInt());
             QueryStringDecoder uri = new QueryStringDecoder(rawRequest.uri());
             String route = rawRequest.method().name() + " " + uri.path();
 
