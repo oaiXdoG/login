@@ -70,6 +70,10 @@ public class LoginService {
         );
 
         if (loginUser == null) {
+            GameServer onlineServer = gameServerService.findServer(platform, ServerType.Online);
+            if (onlineServer == null) {
+                throw new BusinessException(BusinessException.NO_AVAILABLE_SERVER, "server is busy");
+            }
             loginUser = new LoginUser();
             loginUser.setPlatform(platform);
             loginUser.setAnchorOpenId(openId);
@@ -78,6 +82,7 @@ public class LoginService {
             loginUser.setLoginIp(loginIp);
             loginUser.setClientVersion(clientVersion);
             loginUser.setResourceVersion(resourceVersion);
+            loginUser.setServerId(onlineServer.getServerId());
             loginUserMapper.insert(loginUser);
         }
 
@@ -87,10 +92,7 @@ public class LoginService {
         if (review) {
             server = gameServerService.findServer(platform, ServerType.Review);
         } else {
-            server = loginUser.getServerId() == null ? null : gameServerService.getGameServer(loginUser.getServerId());
-            if (server == null || server.getServerType() == ServerType.Review) {
-                server = gameServerService.findServer(platform, ServerType.Online);
-            }
+            server = gameServerService.getGameServer(loginUser.getServerId());
         }
 
         if (server == null) {
@@ -111,7 +113,6 @@ public class LoginService {
         loginUser.setLoginIp(loginIp);
         loginUser.setClientVersion(clientVersion);
         loginUser.setResourceVersion(resourceVersion);
-        loginUser.setServerId(server.getServerId());
         loginUser.setUpdatedAt(OffsetDateTime.now());
         loginUserMapper.updateById(loginUser);
 
@@ -119,7 +120,7 @@ public class LoginService {
         LoginTicketData ticketData = LoginTicketData.valueOf(loginUser.getId(), loginUser.getAnchorOpenId(), roomId, expireAt);
         String loginTicket = loginTicketService.encrypt(JsonUtils.object2String(ticketData));
 
-        redisService.set(RedisKey.ROOM_SERVER_KEY + roomId, String.valueOf(server.getServerId()), Duration.ofSeconds(properties.getTicketExpireSeconds()));
+        redisService.set(RedisKey.ROOM_SERVER_KEY + roomId, String.valueOf(server.getServerId()), Duration.ofDays(3));
 
         log.info("login success, userId={}, platform={}, openId={}, roomId={}, serverId={}, host={}, port={}, clientVersion={}, resourceVersion={}, ip={}",
                 loginUser.getId(), platform, openId, roomId, server.getServerId(), server.getHost(), server.getPort(), clientVersion, resourceVersion, loginIp);

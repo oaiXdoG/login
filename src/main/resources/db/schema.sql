@@ -9,7 +9,7 @@ CREATE TABLE game_platform (
 CREATE TABLE login_user (
     id BIGSERIAL PRIMARY KEY,
     platform INTEGER NOT NULL,
-    -- game_server.server_id this user logs in to, set by hand. NULL: the online server. A review build goes to the review server regardless.
+    -- 账号分配的游戏服 game_server.server_id：建账号时分配正式服，之后只手动改。审核包强制进非正式服，不看这个字段。
     server_id INTEGER,
     anchor_open_id VARCHAR(256) NOT NULL,
     nickname VARCHAR(256) NOT NULL DEFAULT '',
