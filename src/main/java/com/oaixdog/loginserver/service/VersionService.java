@@ -10,7 +10,10 @@ import com.oaixdog.loginserver.mapper.ClientPatchMapper;
 import com.oaixdog.loginserver.mapper.GameVersionMapper;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigInteger;
 import java.time.OffsetDateTime;
@@ -21,11 +24,15 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class VersionService {
 
+    private static final Logger log = LoggerFactory.getLogger(VersionService.class);
+
     private static final Pattern VERSION_PATTERN = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+");
 
     private final GameVersionMapper gameVersionMapper;
 
     private final ClientPatchMapper clientPatchMapper;
+
+    private final TransactionTemplate transactionTemplate;
 
     public GameVersion getGameVersion(int platformId) {
         return gameVersionMapper.selectOne(Wrappers.lambdaQuery(GameVersion.class)
@@ -54,29 +61,65 @@ public class VersionService {
         gameVersionMapper.insert(gameVersion);
     }
 
-    // 按主键 id 修改平台版本（不允许修改 platformId）
+    // 按主键 id 修改资源版本和审核版本，客户端版本只能通过发布新版本修改
     public void updateGameVersion(GameVersion gameVersion) {
         GameVersion exist = gameVersionMapper.selectById(gameVersion.getId());
         if (exist == null) {
             throw new BusinessException("game version not found, id=" + gameVersion.getId());
         }
-        // 资源版本不能低于这个客户端版本最近一次全量的补丁
-        ClientPatch lastFull = clientPatchMapper.selectOne(Wrappers.lambdaQuery(ClientPatch.class)
-                .eq(ClientPatch::getPlatformId, exist.getPlatformId())
-                .eq(ClientPatch::getClientVersion, gameVersion.getClientVersion())
-                .eq(ClientPatch::getStatus, PatchStatus.Full)
-                .orderByDesc(ClientPatch::getCreatedAt)
-                .last("LIMIT 1"));
-        if (lastFull != null && compareVersions(gameVersion.getResourceVersion(), lastFull.getResourceVersion()) < 0) {
-            throw new BusinessException("resourceVersion can not be lower than published patch " + lastFull.getResourceVersion());
+        if (!exist.getClientVersion().equals(gameVersion.getClientVersion())) {
+            throw new BusinessException("clientVersion can only be changed by publish, current " + exist.getClientVersion());
         }
+        checkResourceVersion(exist.getPlatformId(), exist.getClientVersion(), gameVersion.getResourceVersion());
+
         gameVersion.setPlatformId(exist.getPlatformId());
         gameVersionMapper.update(null, Wrappers.lambdaUpdate(GameVersion.class)
                 .eq(GameVersion::getId, gameVersion.getId())
-                .set(GameVersion::getClientVersion, gameVersion.getClientVersion())
                 .set(GameVersion::getResourceVersion, gameVersion.getResourceVersion())
                 .set(GameVersion::getReviewClientVersion, gameVersion.getReviewClientVersion())
                 .set(GameVersion::getUpdatedAt, OffsetDateTime.now()));
+    }
+
+    // 发布新版本：换客户端版本和资源版本，清空审核版本，废弃这个平台所有生效的补丁
+    public void publishGameVersion(int id, String clientVersion, String resourceVersion) {
+        GameVersion exist = gameVersionMapper.selectById(id);
+        if (exist == null) {
+            throw new BusinessException("game version not found, id=" + id);
+        }
+        if (compareVersions(clientVersion, exist.getClientVersion()) == 0) {
+            throw new BusinessException("clientVersion is the same as current " + exist.getClientVersion());
+        }
+        checkResourceVersion(exist.getPlatformId(), clientVersion, resourceVersion);
+
+        OffsetDateTime now = OffsetDateTime.now();
+        transactionTemplate.executeWithoutResult(transaction -> {
+            gameVersionMapper.update(null, Wrappers.lambdaUpdate(GameVersion.class)
+                    .eq(GameVersion::getId, id)
+                    .set(GameVersion::getClientVersion, clientVersion)
+                    .set(GameVersion::getResourceVersion, resourceVersion)
+                    .set(GameVersion::getReviewClientVersion, null)
+                    .set(GameVersion::getUpdatedAt, now));
+            clientPatchMapper.update(null, Wrappers.lambdaUpdate(ClientPatch.class)
+                    .eq(ClientPatch::getPlatformId, exist.getPlatformId())
+                    .eq(ClientPatch::getActive, true)
+                    .set(ClientPatch::getActive, false)
+                    .set(ClientPatch::getUpdatedAt, now));
+        });
+        log.info("game version published, id={}, platformId={}, clientVersion={} -> {}, resourceVersion={} -> {}",
+                id, exist.getPlatformId(), exist.getClientVersion(), clientVersion, exist.getResourceVersion(), resourceVersion);
+    }
+
+    // 资源版本不能低于这个客户端版本最近一次全量的补丁
+    private void checkResourceVersion(int platformId, String clientVersion, String resourceVersion) {
+        ClientPatch lastFull = clientPatchMapper.selectOne(Wrappers.lambdaQuery(ClientPatch.class)
+                .eq(ClientPatch::getPlatformId, platformId)
+                .eq(ClientPatch::getClientVersion, clientVersion)
+                .eq(ClientPatch::getStatus, PatchStatus.Full)
+                .orderByDesc(ClientPatch::getCreatedAt)
+                .last("LIMIT 1"));
+        if (lastFull != null && compareVersions(resourceVersion, lastFull.getResourceVersion()) < 0) {
+            throw new BusinessException("resourceVersion can not be lower than published patch " + lastFull.getResourceVersion());
+        }
     }
 
     // 补丁全量时同步更新平台资源版本

@@ -8,6 +8,7 @@ import com.oaixdog.protocol.login.GameVersionAdd;
 import com.oaixdog.protocol.login.GameVersionInfo;
 import com.oaixdog.protocol.login.GameVersionList;
 import com.oaixdog.protocol.login.GameVersionListResult;
+import com.oaixdog.protocol.login.GameVersionPublish;
 import com.oaixdog.protocol.login.GameVersionUpdate;
 import com.zfoo.net.NetContext;
 import com.zfoo.net.anno.PacketReceiver;
@@ -84,6 +85,9 @@ public class AdminVersionController {
             if (reviewClientVersion != null && versionService.versionInvalid(reviewClientVersion)) {
                 throw new BusinessException("reviewClientVersion format is invalid");
             }
+            if (reviewClientVersion != null && versionService.compareVersions(reviewClientVersion, version.getClientVersion()) <= 0) {
+                throw new BusinessException("reviewClientVersion must be higher than clientVersion " + version.getClientVersion());
+            }
 
             // 新增平台版本
             GameVersion gameVersion = new GameVersion();
@@ -126,8 +130,11 @@ public class AdminVersionController {
             if (reviewClientVersion != null && versionService.versionInvalid(reviewClientVersion)) {
                 throw new BusinessException("reviewClientVersion format is invalid");
             }
+            if (reviewClientVersion != null && versionService.compareVersions(reviewClientVersion, version.getClientVersion()) <= 0) {
+                throw new BusinessException("reviewClientVersion must be higher than clientVersion " + version.getClientVersion());
+            }
 
-            // 按主键 id 修改平台版本
+            // 按主键 id 修改资源版本和审核版本
             GameVersion gameVersion = new GameVersion();
             gameVersion.setId(version.getId());
             gameVersion.setClientVersion(version.getClientVersion());
@@ -144,6 +151,32 @@ public class AdminVersionController {
         } catch (Exception exception) {
             log.error("failed to update game version", exception);
             NetContext.getRouter().send(session, Message.valueError("update failed: " + exception.getMessage()), attachment);
+        }
+    }
+
+    @PacketReceiver
+    public void atGameVersionPublish(Session session, GameVersionPublish request, SignalAttachment attachment) {
+        try {
+            // 校验请求参数
+            if (request.getId() <= 0) {
+                throw new BusinessException("id is required");
+            }
+            if (versionService.versionInvalid(request.getClientVersion())) {
+                throw new BusinessException("clientVersion format is invalid");
+            }
+            if (versionService.versionInvalid(request.getResourceVersion())) {
+                throw new BusinessException("resourceVersion format is invalid");
+            }
+
+            // 发布新版本
+            versionService.publishGameVersion(request.getId(), request.getClientVersion(), request.getResourceVersion());
+            NetContext.getRouter().send(session, Message.valueSuccess(""), attachment);
+        } catch (BusinessException exception) {
+            log.warn("game version publish rejected: {}", exception.getMessage());
+            NetContext.getRouter().send(session, Message.valueError(exception.getMessage()), attachment);
+        } catch (Exception exception) {
+            log.error("failed to publish game version", exception);
+            NetContext.getRouter().send(session, Message.valueError("publish failed: " + exception.getMessage()), attachment);
         }
     }
 
