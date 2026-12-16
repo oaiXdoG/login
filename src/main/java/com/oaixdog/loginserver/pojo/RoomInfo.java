@@ -4,7 +4,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** 直播间信息，以 JSON 存入 Redis，key 是 roomId，回调服按 roomId 读取 */
+/** 直播间信息，以 JSON 存入 Redis，key 是 RedisKey.ROOM_SERVER_KEY 加 roomId，回调服按 roomId 读取 */
 @Getter
 @Setter
 @NoArgsConstructor
