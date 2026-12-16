@@ -65,6 +65,8 @@ public class LoginService {
                 nickname = token;
                 roomId = token;
                 break;
+            default:
+                throw new BusinessException("unsupported login platform " + platform);
         }
         LoginUser loginUser = loginUserMapper.selectOne(
                 Wrappers.lambdaQuery(LoginUser.class)
