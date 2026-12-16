@@ -21,6 +21,11 @@
 
     <context:component-scan base-package="com.oaixdog.loginserver"/>
 
+    <!-- Redis、PostgreSQL 连接，类在 common 工程里，配置项见 application.properties -->
+    <bean class="com.oaixdog.common.redis.RedisConfig"/>
+    <bean class="com.oaixdog.common.postgresql.DatabaseConfig"/>
+    <bean class="com.oaixdog.common.postgresql.MybatisPlusConfig"/>
+
     <!-- provider: module login, provider name login (same as the module and the service type). Callers set consumer to login. Admin lists servers, lists and saves versions. consumer: report to the admin server after connect (ServerReport), and send event logs to log (EventReport). -->
     <net:net id="login" protocol-location="protocol.xml">
         <net:registry center="zookeeper" path="${zookeeper.path}" user="" password="">

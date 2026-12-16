@@ -1,6 +1,7 @@
 package com.oaixdog.loginserver.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.oaixdog.common.redis.RedisService;
 import com.oaixdog.loginserver.config.ApplicationProperties;
 import com.oaixdog.loginserver.constants.Platform;
 import com.oaixdog.loginserver.constants.ServerType;

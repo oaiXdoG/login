@@ -9,6 +9,7 @@ import com.douyin.openapi.client.models.WebcastmateInfoRequest;
 import com.douyin.openapi.client.models.WebcastmateInfoResponse;
 import com.douyin.openapi.client.models.WebcastmateInfoResponseDataInfo;
 import com.douyin.openapi.credential.models.Config;
+import com.oaixdog.common.redis.RedisService;
 import com.oaixdog.loginserver.config.ApplicationProperties;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.pojo.douyin.DouyinLiveDataTaskRequest;
