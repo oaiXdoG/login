@@ -143,8 +143,9 @@ public class DouyinService {
 
         TaskStartResponse response = client.TaskStart(request);
         log.info("douyin push task start response, roomId={}, messageType={}, {}", roomId, messageType, JsonUtils.object2String(response));
-        if (response == null || response.getErrNo() == null || response.getErrNo() != 0 || response.getData() == null || StringUtils.isBlank(response.getData().getTaskId())) {
-            throw taskFailure("start douyin push task", response == null ? null : response.getErrNo(), response == null ? null : response.getErrMsg());
+        // 错误码不是 0 时 SDK 已经抛异常，这里只检查任务 id
+        if (response.getData() == null || StringUtils.isBlank(response.getData().getTaskId())) {
+            throw new IllegalStateException("start douyin push task returned no task id");
         }
     }
 
@@ -167,7 +168,7 @@ public class DouyinService {
         if (result == null || result.errNo != 0) {
             long errorNo = result == null ? -1 : result.errNo;
             String errorMessage = result == null || result.errMsg == null ? "empty response" : result.errMsg;
-            throw taskFailure("stop douyin push task", errorNo, errorMessage);
+            throw new IllegalStateException("stop douyin push task failed, err_no=" + errorNo + ", err_msg=" + errorMessage);
         }
     }
 
@@ -193,9 +194,5 @@ public class DouyinService {
         // 比抖音提前 5 分钟失效
         redisService.set(tokenKey, response.getData().getAccessToken(), Duration.ofSeconds(response.getData().getExpiresIn() - 300));
         return response.getData().getAccessToken();
-    }
-
-    private IllegalStateException taskFailure(String action, Number errorNo, String errorMessage) {
-        return new IllegalStateException(action + " failed, err_no=" + (errorNo == null ? -1 : errorNo) + ", err_msg=" + (errorMessage == null ? "empty response" : errorMessage));
     }
 }
