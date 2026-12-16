@@ -26,7 +26,7 @@
     <bean class="com.oaixdog.common.postgresql.DatabaseConfig"/>
     <bean class="com.oaixdog.common.postgresql.MybatisPlusConfig"/>
 
-    <!-- provider: module login, provider name login (same as the module and the service type). Callers set consumer to login. Admin lists servers, lists and saves versions. consumer: report to the admin server after connect (ServerReport), and send event logs to log (EventReport). -->
+    <!-- provider: module login, provider name login (same as the module and the service type). Callers set consumer to login. Admin lists servers, lists and saves versions. consumer: send event logs to log (EventReport). -->
     <net:net id="login" protocol-location="protocol.xml">
         <net:registry center="zookeeper" path="${zookeeper.path}" user="" password="">
             <net:address name="zookeeper" url="${zookeeper.address}"/>
@@ -35,7 +35,6 @@
             <net:provider protocol-module="login" provider="login"/>
         </net:providers>
         <net:consumers>
-            <net:consumer consumer="admin"/>
             <net:consumer consumer="log"/>
         </net:consumers>
     </net:net>
@@ -43,7 +42,6 @@
     <!-- Same name as the Router <net:net> registers, so it replaces it: logs every request on the way in. -->
     <bean id="com.zfoo.net.router.Router" class="com.oaixdog.loginserver.config.LogRouter"/>
 
-    <!-- Registers @EventReceiver: AdminReportService reports when the admin server connects. -->
     <event:event id="eventBus"/>
 
     <scheduler:scheduler id="schedulerManager"/>
