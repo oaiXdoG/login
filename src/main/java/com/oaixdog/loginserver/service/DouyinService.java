@@ -1,5 +1,6 @@
 package com.oaixdog.loginserver.service;
 
+import com.aliyun.tea.TeaException;
 import com.douyin.openapi.client.Client;
 import com.douyin.openapi.client.models.TaskStartRequest;
 import com.douyin.openapi.client.models.TaskStartResponse;
@@ -38,6 +39,8 @@ public class DouyinService {
     private static final Logger log = LoggerFactory.getLogger(DouyinService.class);
 
     private static final String ACCESS_TOKEN_KEY = "douyin:access_token:";
+    // 抖音错误码：access token 不合法
+    private static final String ACCESS_TOKEN_INVALID = "40004";
     private static final URI STOP_LIVE_DATA_TASK_URI = URI.create("https://webcast.bytedance.com/api/live_data/task/stop");
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(10);
     private static final int LIVE_DATA_TASK_RETRY_TIMES = 3;
@@ -64,36 +67,41 @@ public class DouyinService {
     }
 
 
-    public DouyinLiveRoomInfo getLiveRoomInfo(String token) {
+    public DouyinLiveRoomInfo getLiveRoomInfo(String token) throws Exception {
         if (StringUtils.isBlank(token)) {
             throw new BusinessException("token is missing");
         }
 
+        WebcastmateInfoRequest request = new WebcastmateInfoRequest();
+        request.setToken(token);
+        request.setAccessToken(getAccessToken());
+
+        WebcastmateInfoResponse response;
         try {
-            WebcastmateInfoRequest request = new WebcastmateInfoRequest();
-            request.setToken(token);
+            response = client.WebcastmateInfo(request);
+        } catch (TeaException exception) {
+            if (!ACCESS_TOKEN_INVALID.equals(exception.getCode())) {
+                throw exception;
+            }
+            log.warn("douyin access token is invalid, refresh it");
+            redisService.delete(ACCESS_TOKEN_KEY + properties.getDouyinAppId());
             request.setAccessToken(getAccessToken());
-
-            WebcastmateInfoResponse response = client.WebcastmateInfo(request);
-            log.info("douyin room info response {}", JsonUtils.object2String(response));
-            if (response == null || response.getData() == null || response.getData().getInfo() == null) {
-                throw new IllegalStateException("room info response has no room");
-            }
-
-            WebcastmateInfoResponseDataInfo info = response.getData().getInfo();
-            if (info.getRoomId() == null || info.getRoomId() <= 0) {
-                throw new IllegalStateException("room info has no room id");
-            }
-            if (StringUtils.isBlank(info.getAnchorOpenId())) {
-                throw new IllegalStateException("room info has no anchor id");
-            }
-
-            return new DouyinLiveRoomInfo(info.getRoomId(), info.getAnchorOpenId(), info.getAvatarUrl(), info.getNickName());
-        } catch (BusinessException | IllegalStateException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new IllegalStateException("douyin room info request failed", exception);
+            response = client.WebcastmateInfo(request);
         }
+        log.info("douyin room info response {}", JsonUtils.object2String(response));
+        if (response == null || response.getData() == null || response.getData().getInfo() == null) {
+            throw new IllegalStateException("room info response has no room");
+        }
+
+        WebcastmateInfoResponseDataInfo info = response.getData().getInfo();
+        if (info.getRoomId() == null || info.getRoomId() <= 0) {
+            throw new IllegalStateException("room info has no room id");
+        }
+        if (StringUtils.isBlank(info.getAnchorOpenId())) {
+            throw new IllegalStateException("room info has no anchor id");
+        }
+
+        return new DouyinLiveRoomInfo(info.getRoomId(), info.getAnchorOpenId(), info.getAvatarUrl(), info.getNickName());
     }
 
     /**
@@ -101,13 +109,13 @@ public class DouyinService {
      */
     public void startLiveDataTasks(String roomId) {
         for (String messageType : LIVE_DATA_MESSAGE_TYPES) {
-            RuntimeException startException = null;
+            Exception startException = null;
             for (int retry = 0; retry <= LIVE_DATA_TASK_RETRY_TIMES; retry++) {
                 try {
                     startLiveDataTask(roomId, messageType);
                     startException = null;
                     break;
-                } catch (RuntimeException exception) {
+                } catch (Exception exception) {
                     startException = exception;
                 }
             }
@@ -118,7 +126,7 @@ public class DouyinService {
             for (String taskMessageType : LIVE_DATA_MESSAGE_TYPES) {
                 try {
                     stopLiveDataTask(roomId, taskMessageType);
-                } catch (RuntimeException stopException) {
+                } catch (Exception stopException) {
                     log.error("failed to stop douyin push task, roomId={}, messageType={}", roomId, taskMessageType, stopException);
                 }
             }
@@ -126,52 +134,40 @@ public class DouyinService {
         }
     }
 
-    private void startLiveDataTask(String roomId, String messageType) {
-        try {
-            TaskStartRequest request = new TaskStartRequest();
-            request.setRoomid(roomId);
-            request.setAppid(properties.getDouyinAppId());
-            request.setMsgType(messageType);
-            request.setAccessToken(getAccessToken());
+    private void startLiveDataTask(String roomId, String messageType) throws Exception {
+        TaskStartRequest request = new TaskStartRequest();
+        request.setRoomid(roomId);
+        request.setAppid(properties.getDouyinAppId());
+        request.setMsgType(messageType);
+        request.setAccessToken(getAccessToken());
 
-            TaskStartResponse response = client.TaskStart(request);
-            log.info("douyin push task start response, roomId={}, messageType={}, {}", roomId, messageType, JsonUtils.object2String(response));
-            if (response == null || response.getErrNo() == null || response.getErrNo() != 0 || response.getData() == null || StringUtils.isBlank(response.getData().getTaskId())) {
-                throw taskFailure("start douyin push task", response == null ? null : response.getErrNo(), response == null ? null : response.getErrMsg());
-            }
-        } catch (IllegalStateException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new IllegalStateException("start douyin push task failed, messageType=" + messageType, exception);
+        TaskStartResponse response = client.TaskStart(request);
+        log.info("douyin push task start response, roomId={}, messageType={}, {}", roomId, messageType, JsonUtils.object2String(response));
+        if (response == null || response.getErrNo() == null || response.getErrNo() != 0 || response.getData() == null || StringUtils.isBlank(response.getData().getTaskId())) {
+            throw taskFailure("start douyin push task", response == null ? null : response.getErrNo(), response == null ? null : response.getErrMsg());
         }
     }
 
-    private void stopLiveDataTask(String roomId, String messageType) {
-        try {
-            DouyinLiveDataTaskRequest body = new DouyinLiveDataTaskRequest(roomId, properties.getDouyinAppId(), messageType);
-            HttpRequest request = HttpRequest.newBuilder(STOP_LIVE_DATA_TASK_URI)
-                    .timeout(HTTP_TIMEOUT)
-                    .header("Content-Type", "application/json")
-                    .header("access-token", getAccessToken())
-                    .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.object2String(body), StandardCharsets.UTF_8))
-                    .build();
+    private void stopLiveDataTask(String roomId, String messageType) throws Exception {
+        DouyinLiveDataTaskRequest body = new DouyinLiveDataTaskRequest(roomId, properties.getDouyinAppId(), messageType);
+        HttpRequest request = HttpRequest.newBuilder(STOP_LIVE_DATA_TASK_URI)
+                .timeout(HTTP_TIMEOUT)
+                .header("Content-Type", "application/json")
+                .header("access-token", getAccessToken())
+                .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.object2String(body), StandardCharsets.UTF_8))
+                .build();
 
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            log.info("douyin push task stop response, roomId={}, messageType={}, HTTP {}, {}", roomId, messageType, response.statusCode(), response.body());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("stop douyin push task failed, HTTP " + response.statusCode());
-            }
+        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        log.info("douyin push task stop response, roomId={}, messageType={}, HTTP {}, {}", roomId, messageType, response.statusCode(), response.body());
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IllegalStateException("stop douyin push task failed, HTTP " + response.statusCode());
+        }
 
-            DouyinLiveDataTaskResponse result = JsonUtils.string2Object(response.body(), DouyinLiveDataTaskResponse.class);
-            if (result == null || result.errNo != 0) {
-                long errorNo = result == null ? -1 : result.errNo;
-                String errorMessage = result == null || result.errMsg == null ? "empty response" : result.errMsg;
-                throw taskFailure("stop douyin push task", errorNo, errorMessage);
-            }
-        } catch (IllegalStateException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new IllegalStateException("stop douyin push task failed, messageType=" + messageType, exception);
+        DouyinLiveDataTaskResponse result = JsonUtils.string2Object(response.body(), DouyinLiveDataTaskResponse.class);
+        if (result == null || result.errNo != 0) {
+            long errorNo = result == null ? -1 : result.errNo;
+            String errorMessage = result == null || result.errMsg == null ? "empty response" : result.errMsg;
+            throw taskFailure("stop douyin push task", errorNo, errorMessage);
         }
     }
 

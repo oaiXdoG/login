@@ -42,7 +42,7 @@ public class LoginService {
 
     private final RedisService redisService;
 
-    public LoginResponse login(int platform, String token, String clientVersion, String resourceVersion, String loginIp) {
+    public LoginResponse login(int platform, String token, String clientVersion, String resourceVersion, String loginIp) throws Exception {
         String openId = null;
         String roomId = "";
         String nickname = "";

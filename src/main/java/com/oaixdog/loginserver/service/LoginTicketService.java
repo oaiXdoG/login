@@ -24,23 +24,19 @@ public class LoginTicketService {
 
     private final ApplicationProperties properties;
 
-    public String encrypt(String json) {
-        try {
-            if (StringUtils.isBlank(json)) {
-                throw new IllegalArgumentException("login ticket payload is required");
-            }
-            byte[] keyBytes = Base64.getDecoder().decode(properties.getLoginTicketKey());
-            byte[] iv = new byte[GCM_IV_LENGTH];
-            SECURE_RANDOM.nextBytes(iv);
-            Cipher cipher = Cipher.getInstance(AES_GCM);
-            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(keyBytes, "AES"), new GCMParameterSpec(GCM_TAG_LENGTH, iv));
-            byte[] encrypted = cipher.doFinal(json.getBytes(StandardCharsets.UTF_8));
-            byte[] ticket = new byte[iv.length + encrypted.length];
-            System.arraycopy(iv, 0, ticket, 0, iv.length);
-            System.arraycopy(encrypted, 0, ticket, iv.length, encrypted.length);
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(ticket);
-        } catch (GeneralSecurityException | IllegalArgumentException exception) {
-            throw new IllegalStateException("failed to create login ticket", exception);
+    public String encrypt(String json) throws GeneralSecurityException {
+        if (StringUtils.isBlank(json)) {
+            throw new IllegalArgumentException("login ticket payload is required");
         }
+        byte[] keyBytes = Base64.getDecoder().decode(properties.getLoginTicketKey());
+        byte[] iv = new byte[GCM_IV_LENGTH];
+        SECURE_RANDOM.nextBytes(iv);
+        Cipher cipher = Cipher.getInstance(AES_GCM);
+        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(keyBytes, "AES"), new GCMParameterSpec(GCM_TAG_LENGTH, iv));
+        byte[] encrypted = cipher.doFinal(json.getBytes(StandardCharsets.UTF_8));
+        byte[] ticket = new byte[iv.length + encrypted.length];
+        System.arraycopy(iv, 0, ticket, 0, iv.length);
+        System.arraycopy(encrypted, 0, ticket, iv.length, encrypted.length);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(ticket);
     }
 }
