@@ -11,9 +11,9 @@ import com.oaixdog.loginserver.entity.LoginUser;
 import com.oaixdog.loginserver.exception.BusinessException;
 import com.oaixdog.loginserver.mapper.LoginUserMapper;
 import com.oaixdog.loginserver.pojo.LoginTicketData;
+import com.oaixdog.loginserver.pojo.RoomInfo;
 import com.oaixdog.loginserver.pojo.douyin.DouyinLiveRoomInfo;
 import com.oaixdog.loginserver.protocol.LoginResponse;
-import com.oaixdog.protocol.constants.RedisKey;
 import com.zfoo.protocol.util.JsonUtils;
 import com.zfoo.protocol.util.StringUtils;
 import lombok.RequiredArgsConstructor;
@@ -125,7 +125,9 @@ public class LoginService {
         LoginTicketData ticketData = LoginTicketData.valueOf(loginUser.getId(), loginUser.getAnchorOpenId(), roomId, expireAt);
         String loginTicket = loginTicketService.encrypt(JsonUtils.object2String(ticketData));
 
-        redisService.set(RedisKey.ROOM_SERVER_KEY + roomId, String.valueOf(server.getServerId()), Duration.ofDays(3));
+        // 记录直播间所在的游戏服和主播，回调服按 roomId 查询
+        RoomInfo roomInfo = RoomInfo.valueOf(server.getServerId(), loginUser.getAnchorOpenId());
+        redisService.set(roomId, JsonUtils.object2String(roomInfo), Duration.ofDays(3));
 
         log.info("login success, userId={}, platform={}, openId={}, roomId={}, serverId={}, host={}, port={}, clientVersion={}, resourceVersion={}, ip={}",
                 loginUser.getId(), platform, openId, roomId, server.getServerId(), server.getHost(), server.getPort(), clientVersion, resourceVersion, loginIp);
