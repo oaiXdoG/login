@@ -81,24 +81,29 @@ public class DouyinService {
             response = client.WebcastmateInfo(request);
         } catch (TeaException exception) {
             if (!ACCESS_TOKEN_INVALID.equals(exception.getCode())) {
-                throw exception;
+                throw new BusinessException("douyin room info failed, code=" + exception.getCode() + ", message=" + exception.getMessage());
             }
             log.warn("douyin access token is invalid, refresh it");
             redisService.delete(ACCESS_TOKEN_KEY + properties.getDouyinAppId());
             request.setAccessToken(getAccessToken());
-            response = client.WebcastmateInfo(request);
+            // 只处理重试请求的抖音错误，刷新 access token 失败仍按系统错误抛出
+            try {
+                response = client.WebcastmateInfo(request);
+            } catch (TeaException retryException) {
+                throw new BusinessException("douyin room info failed, code=" + retryException.getCode() + ", message=" + retryException.getMessage());
+            }
         }
         log.info("douyin room info response {}", JsonUtils.object2String(response));
         if (response == null || response.getData() == null || response.getData().getInfo() == null) {
-            throw new IllegalStateException("room info response has no room");
+            throw new BusinessException("room info response has no room");
         }
 
         WebcastmateInfoResponseDataInfo info = response.getData().getInfo();
         if (info.getRoomId() == null || info.getRoomId() <= 0) {
-            throw new IllegalStateException("room info has no room id");
+            throw new BusinessException("room info has no room id");
         }
         if (StringUtils.isBlank(info.getAnchorOpenId())) {
-            throw new IllegalStateException("room info has no anchor id");
+            throw new BusinessException("room info has no anchor id");
         }
 
         return new DouyinLiveRoomInfo(info.getRoomId(), info.getAnchorOpenId(), info.getAvatarUrl(), info.getNickName());
