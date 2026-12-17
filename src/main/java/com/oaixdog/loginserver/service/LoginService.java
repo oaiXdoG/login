@@ -47,14 +47,14 @@ public class LoginService {
 
     public LoginResponse login(int platform, String token, String clientVersion, String resourceVersion, String loginIp) throws Exception {
         String openId = null;
-        String roomId = "";
+        long roomId = 0;
         String nickname = "";
         String avatarUrl = "";
         switch (platform) {
             case Platform.Douyin:
                 DouyinLiveRoomInfo liveRoomInfo = douyinService.getLiveRoomInfo(token);
                 openId = liveRoomInfo.anchorOpenId();
-                roomId = String.valueOf(liveRoomInfo.roomId());
+                roomId = liveRoomInfo.roomId();
                 nickname = liveRoomInfo.nickName() == null ? "" : liveRoomInfo.nickName();
                 avatarUrl = liveRoomInfo.avatarUrl() == null ? "" : liveRoomInfo.avatarUrl();
                 break;
@@ -64,7 +64,6 @@ public class LoginService {
                 }
                 openId = token;
                 nickname = token;
-                roomId = token;
                 break;
             default:
                 throw new BusinessException("unsupported login platform " + platform);
@@ -92,6 +91,11 @@ public class LoginService {
             loginUserMapper.insert(loginUser);
         }
 
+        // 本地账号沿用已绑定的 roomId，没有就按账号 id 生成
+        if (platform == Platform.Local) {
+            roomId = loginUser.getRoomId() == null ? Platform.LocalRoomIdBase + loginUser.getId() : loginUser.getRoomId();
+        }
+
         GameVersion gameVersion = versionService.getGameVersion(platform);
         boolean review = clientVersion.equals(gameVersion.getReviewClientVersion());
         GameServer server;
@@ -108,12 +112,13 @@ public class LoginService {
 
         switch (platform) {
             case Platform.Douyin:
-                douyinService.startLiveDataTasks(roomId);
+                douyinService.startLiveDataTasks(String.valueOf(roomId));
                 break;
             case Platform.Local:
                 break;
         }
 
+        loginUser.setRoomId(roomId);
         loginUser.setNickname(nickname);
         loginUser.setAvatarUrl(avatarUrl);
         loginUser.setLoginIp(loginIp);
@@ -123,7 +128,7 @@ public class LoginService {
         loginUserMapper.updateById(loginUser);
 
         long expireAt = System.currentTimeMillis() + properties.getTicketExpireSeconds() * 1000L;
-        LoginTicketData ticketData = LoginTicketData.valueOf(loginUser.getId(), loginUser.getAnchorOpenId(), roomId, expireAt);
+        LoginTicketData ticketData = LoginTicketData.valueOf(loginUser.getId(), loginUser.getAnchorOpenId(), String.valueOf(roomId), expireAt);
         String loginTicket = loginTicketService.encrypt(JsonUtils.object2String(ticketData));
 
         // 记录直播间所在的游戏服和主播，回调服按 roomId 查询

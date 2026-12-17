@@ -12,6 +12,8 @@ CREATE TABLE login_user (
     -- 账号分配的游戏服 game_server.server_id：建账号时分配正式服，之后只手动改。审核包强制进非正式服，不看这个字段。
     server_id INTEGER,
     anchor_open_id VARCHAR(256) NOT NULL,
+    -- 最近一次登录的直播间 id，每次登录覆盖。本地账号首次登录按 100000000000000000 + id 生成，之后沿用。
+    room_id BIGINT,
     nickname VARCHAR(256) NOT NULL DEFAULT '',
     avatar_url TEXT NOT NULL DEFAULT '',
     login_ip VARCHAR(64) NOT NULL DEFAULT '',
