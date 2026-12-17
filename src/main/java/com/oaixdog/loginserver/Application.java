@@ -40,7 +40,7 @@ public class Application {
                 Object request = switch (route) {
                     case "POST /api/login" -> parseJsonBody(rawRequest, LoginRequest.class);
                     case "POST /api/version" -> parseJsonBody(rawRequest, VersionRequest.class);
-                    default -> new RuntimeException("Unknown route: " + route);
+                    default -> throw new RuntimeException("Unknown route: " + route);
                 };
 
                 return DecodedPacketInfo.valueOf(request, attachment);
