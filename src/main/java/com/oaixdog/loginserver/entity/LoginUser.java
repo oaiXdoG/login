@@ -18,6 +18,7 @@ public class LoginUser {
     private int platform;
     private Integer serverId;
     private String anchorOpenId;
+    private Long roomId;
     private String nickname;
     private String avatarUrl;
     private String loginIp;

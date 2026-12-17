@@ -11,7 +11,7 @@ public class LoginTicketData {
 
     private Long userId;
     private String anchorOpenId;
-    /** Douyin room id. Empty for a local test login. The game server uses it to match callbacks to this client. */
+    /** Room id: the Douyin room id, or the generated room id for a local login. The game server uses it to match callbacks to this client. */
     private String roomId;
     /** Expiry time (epoch millis). The ticket is invalid after this, and the client must log in again. */
     private Long expireAt;
